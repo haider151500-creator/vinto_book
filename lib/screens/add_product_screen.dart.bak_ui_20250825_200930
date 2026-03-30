@@ -1,0 +1,106 @@
+﻿import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/product_provider.dart';
+
+class AddProductScreen extends StatefulWidget {
+  const AddProductScreen({super.key});
+
+  @override
+  State<AddProductScreen> createState() => _AddProductScreenState();
+}
+
+class _AddProductScreenState extends State<AddProductScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _price = TextEditingController();
+  final _desc  = TextEditingController();
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _price.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveProduct() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final data = <String, dynamic>{
+      'title': _title.text.trim(),
+      'price': double.tryParse(_price.text.trim()) ?? 0.0,
+      'description': _desc.text.trim(),
+      'createdAt': DateTime.now().toIso8601String(),
+    };
+
+    try {
+      await context.read<ProductProvider>().add(data);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('✔ تم الحفظ بنجاح')),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('فشل الحفظ: ')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إضافة منتج')),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _saveProduct,
+        child: const Icon(Icons.save),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            children: [
+              TextFormField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+                textInputAction: TextInputAction.next,
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'الرجاء إدخال العنوان';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _price,
+                decoration: const InputDecoration(labelText: 'السعر'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                validator: (value) {
+                  final v = double.tryParse(value?.trim() ?? '');
+                  if (v == null || v < 0) return 'أدخل سعرا صالحا';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _desc,
+                decoration: const InputDecoration(labelText: 'الوصف'),
+                maxLines: 4,
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _saveProduct,
+                icon: const Icon(Icons.save),
+                label: const Text('حفظ'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

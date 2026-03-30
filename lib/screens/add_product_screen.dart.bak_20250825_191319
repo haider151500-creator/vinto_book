@@ -1,0 +1,116 @@
+﻿import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/product_provider.dart';
+
+Future<void> saveProductGlobal(
+  BuildContext context, {
+  required TextEditingController titleController,
+  required TextEditingController priceController,
+  TextEditingController? descController,
+  List<dynamic>? images,
+}) async {
+  final title = titleController.text.trim();
+  final price = double.tryParse(priceController.text.trim()) ?? 0.0;
+  final desc  = descController?.text.trim();
+
+  final data = <String, dynamic>{
+    'title': title,
+    'price': price,
+    'createdAt': DateTime.now().toIso8601String(),
+  };
+  if (desc != null && desc.isNotEmpty) data['description'] = desc;
+  if (images != null) data['images'] = images;
+
+  try {
+    await context.read<ProductProvider>().add(data);
+    if (Navigator.canPop(context)) {
+      Navigator.of(context).pop();
+    }
+  } catch (e) {
+    // TODO: عرض Snackbar عند الحاجة
+  }
+}
+Future<void> saveProductGlobal(
+  BuildContext context, {
+  required TextEditingController titleController,
+  required TextEditingController priceController,
+  TextEditingController? descController,
+  List<dynamic>? images,
+}) async {
+  final title = titleController.text.trim();
+  final price = double.tryParse(priceController.text.trim()) ?? 0.0;
+  final desc  = descController?.text.trim();
+
+  final data = <String, dynamic>{
+    'title': title,
+    'price': price,
+    'createdAt': DateTime.now().toIso8601String(),
+  };
+  if (desc != null && desc.isNotEmpty) data['description'] = desc;
+  if (images != null) data['images'] = images;
+
+  try {
+    await context.read<ProductProvider>().add(data);
+    if (Navigator.canPop(context)) {
+      Navigator.of(context).pop();
+    }
+  } catch (e) {
+    // TODO: عرض Snackbar عند الحاجة
+  }
+}
+Future<void> saveProductGlobal(
+  BuildContext context, {
+  required TextEditingController titleController,
+  required TextEditingController priceController,
+  TextEditingController? descController,
+  List<dynamic>? images,
+}) async {
+  final title = titleController.text.trim();
+  final price = double.tryParse(priceController.text.trim()) ?? 0.0;
+  final desc  = descController?.text.trim();
+
+  final data = <String, dynamic>{
+    'title': title,
+    'price': price,
+    'createdAt': DateTime.now().toIso8601String(),
+  };
+  if (desc != null && desc.isNotEmpty) data['description'] = desc;
+  if (images != null) data['images'] = images;
+
+  try {
+    await context.read<ProductProvider>().add(data);
+    if (Navigator.canPop(context)) {
+      Navigator.of(context).pop();
+    }
+  } catch (e) {
+    // TODO: عرض Snackbar عند الحاجة
+  }
+}
+Future<void> saveProductGlobal(BuildContext context) async {
+  final st = 
+  if (st == null) return;
+
+  final title = st._title.text.trim();
+  final price = double.tryParse(st._price.text.trim()) ?? 0.0;
+  final desc  = st._desc.text.trim();
+
+  final data = <String, dynamic>{
+    'title': title,
+    'price': price,
+    'createdAt': DateTime.now().toIso8601String(),
+  };
+  if (desc.isNotEmpty) data['description'] = desc;
+
+  try {
+    await context.read<ProductProvider>().add(data);
+    if (Navigator.canPop(context)) {
+      Navigator.of(context).pop();
+    }
+  } catch (e) {
+    // TODO: عرض Snackbar عند الحاجة
+  }
+}
+
+
+
+

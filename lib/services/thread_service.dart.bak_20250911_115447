@@ -1,0 +1,64 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class ThreadService {
+  final SupabaseClient _supa;
+  ThreadService(this._supa);
+
+  /// يضمن وجود خيط للمستخدم الحالي. التريغر في القاعدة يملأ admin_id.
+  Future<String> ensureUserThread() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) {
+      throw Exception('لم يتم تسجيل الدخول.');
+    }
+
+    try {
+      final inserted = await _supa
+          .from('threads')
+          .upsert(
+            {'user_id': uid},
+            onConflict: 'user_id,admin_id',
+          )
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      // لوج مفيد أثناء التطوير
+      // ignore: avoid_print
+      print('PostgREST ensureUserThread error: ${e.code} ${e.message}');
+      rethrow;
+    } catch (e) {
+      // ignore: avoid_print
+      print('ensureUserThread error: $e');
+      rethrow;
+    }
+  }
+
+  /// إرسال رسالة نصية إلى الخيط
+  Future<void> sendMessage({
+    required String threadId,
+    required String text,
+  }) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) {
+      throw Exception('لم يتم تسجيل الدخول.');
+    }
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+
+    try {
+      await _supa.from('messages').insert({
+        'thread_id': threadId,
+        'sender_id': uid,   // إن كان عندك عمود sender_id (اختياري)
+        'content': trimmed,
+      });
+    } on PostgrestException catch (e) {
+      // ignore: avoid_print
+      print('PostgREST sendMessage error: ${e.code} ${e.message}');
+      rethrow;
+    } catch (e) {
+      // ignore: avoid_print
+      print('sendMessage error: $e');
+      rethrow;
+    }
+  }
+}

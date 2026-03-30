@@ -1,0 +1,214 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+final _supa = Supabase.instance.client;
+
+/// نموذج بسيط للرسالة
+class ChatMessage {
+  final String id;
+  final String threadId;
+  final String senderId;
+  final String? body;
+  final String? attachmentUrl;
+  final DateTime createdAt;
+
+  ChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.senderId,
+    required this.body,
+    required this.attachmentUrl,
+    required this.createdAt,
+  });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: m['id'] as String,
+      threadId: m['thread_id'] as String,
+      senderId: m['sender_id'] as String,
+      body: m['body'] as String?,
+      attachmentUrl: m['attachment_url'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String),
+    );
+  }
+}
+
+/// ملخص موضوع (ثريد)
+class ThreadSummary {
+  final String threadId;
+  final int unreadCount;
+  final String? lastText;
+  final DateTime? lastAt;
+
+  ThreadSummary({
+    required this.threadId,
+    required this.unreadCount,
+    required this.lastText,
+    required this.lastAt,
+  });
+}
+
+class MessageProvider with ChangeNotifier {
+  final List<ThreadSummary> _threads = [];
+  final List<ChatMessage> _messages = [];
+
+  String? _activeThreadId;
+  RealtimeChannel? _channel;
+
+  List<ThreadSummary> get threads => _threads;
+  List<ChatMessage> get messages => _messages;
+  String? get activeThreadId => _activeThreadId;
+
+  String get currentUserId => _supa.auth.currentUser!.id;
+
+  /// (اختياري) تهيئة الريال تايم – موجودة لتوافق الكود الموجود في root_shell.dart
+  void initRealtime(dynamic user) {
+    // بإمكانك توصيلها لاحقًا إن احتجت
+  }
+
+  /// مطلوبة من شاشتك الحالية (شارات التنبيه). حاليًا قيم افتراضية حتى لا تنكسر الأزرار.
+  List<dynamic> get adminUnreadByUser => const [];
+  int get userPendingUnread => 0;
+
+  /// إيجاد أي أدمن (حسب جدول profiles مع عمود is_admin=true). عدّل الاسم إذا كان جدولك مختلف.
+  Future<String?> _fetchAnyAdminId() async {
+    final res = await _supa
+        .from('profiles')
+        .select('id')
+        .eq('is_admin', true)
+        .limit(1)
+        .maybeSingle();
+
+    if (res == null) return null;
+    return res['id'] as String?;
+  }
+
+  /// إنشاء/إرجاع ثريد بين المستخدم والأدمن (عدّل أسماء الأعمدة حسب سكيمتك لو لزم)
+  Future<String> _createOrGetThread(String userId, String adminId) async {
+    // جرّب إيجاد ثريد موجود
+    final existing = await _supa
+        .from('threads')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('admin_id', adminId)
+        .limit(1)
+        .maybeSingle();
+
+    if (existing != null && existing['id'] != null) {
+      return existing['id'] as String;
+    }
+
+    // إن لم يوجد، أنشئ واحد
+    final inserted = await _supa.from('threads').insert({
+      'user_id': userId,
+      'admin_id': adminId,
+    }).select('id').single();
+
+    return inserted['id'] as String;
+  }
+
+  /// الحصول على ثريد مع الأدمن وتعيينه نشطًا
+  Future<String> createOrGetThreadWithAdmin() async {
+    final adminId = await _fetchAnyAdminId();
+    if (adminId == null) {
+      throw Exception('لا يوجد حساب أدمن مُعرّف في الجدول.');
+    }
+    final tid = await _createOrGetThread(currentUserId, adminId);
+    _activeThreadId = tid;
+    notifyListeners();
+    return tid;
+  }
+
+  /// تحميل رسائل ثريد
+  Future<void> loadMessages(String threadId) async {
+    final rows = await _supa
+        .from('messages')
+        .select()
+        .eq('thread_id', threadId)
+        .order('created_at', ascending: true);
+
+    _messages
+      ..clear()
+      ..addAll((rows as List).map((e) => ChatMessage.fromMap(e as Map<String, dynamic>)));
+    _activeThreadId = threadId;
+    notifyListeners();
+  }
+
+  /// الاشتراك بتحديثات الرسائل لهذا الثريد
+  Future<void> watchMessages(String threadId) async {
+    // ألغِ القناة السابقة إن وجدت
+    await _channel?.unsubscribe();
+    _channel = _supa.channel('public:messages:thread_$threadId');
+
+    _channel!
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'thread_id',
+            value: threadId,
+          ),
+          callback: (payload) {
+            final rec = payload.newRecord;
+            if (rec != null) {
+              _messages.add(ChatMessage.fromMap(rec));
+              notifyListeners();
+            }
+          },
+        )
+        .subscribe();
+  }
+
+  /// إرسال رسالة نصية عادية
+  Future<void> sendMessage(String text, {String? threadId}) async {
+    final tid = threadId ?? _activeThreadId ?? await createOrGetThreadWithAdmin();
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': currentUserId,
+      'body': text,
+    });
+  }
+
+  /// إرسال طلب السلة – يدعم أسماء باراميترات متعددة (aliases) حتى لا تتغير استدعاءات الأزرار القديمة
+  Future<void> sendCartOrder({
+    dynamic userName,
+
+    // phone aliases
+    dynamic phone,
+    dynamic userPhone,
+
+    // address aliases
+    dynamic address,
+    dynamic userAddress,
+
+    // items aliases
+    dynamic items,
+    dynamic cartItems,
+
+    // total aliases
+    dynamic total,
+    dynamic totalPrice,
+
+    // notes aliases
+    dynamic note,
+    dynamic notes,
+
+    Map<String, dynamic>? extra,
+  }) async {
+    final tid = _activeThreadId ?? await createOrGetThreadWithAdmin();
+
+    // طَبِّع aliases
+    final _phone = userPhone ?? phone;
+    final _addr  = userAddress ?? address;
+    final _items = cartItems ?? items;
+    final _total = totalPrice ?? total;
+    final _note  = notes ?? note;
+
+    final parts = <String>[];
+    if (userName != null) parts.add('الاسم=$userName');
+    if (_phone   != null) parts.add('الهاتف=$_phone');
+    if (_addr    != null) parts.add('العنوان=$_addr');
+    if (_items   != null)

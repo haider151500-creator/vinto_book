@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'supa_client.dart';
+import 'widgets/auth_gate.dart';
+import 'screens/profile_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supa.init();
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'متجرك',
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const AuthGate(
+        home: ProfileScreen(), // ط£ظˆ ط§ط³طھط¨ط¯ظ„ظ‡ط§ ط¨ظˆط§ط¬ظ‡ط© طھط·ط¨ظٹظ‚ظƒ ط§ظ„ط±ط¦ظٹط³ظٹط©
+      ),
+    );
+  }
+}
+
+// طھط¹ط¯ظٹظ„: ظ…ظ„ظپ ProfileScreen ظٹط­طھظˆظٹ ط²ط± طھط³ط¬ظٹظ„ ط®ط±ظˆط¬
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  Future<void> _signOut(BuildContext context) async {
+    await Supa.client.auth.signOut();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("طھظ… طھط³ط¬ظٹظ„ ط§ظ„ط®ط±ظˆط¬")),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('ط§ظ„ظ…ظ„ظپ ط§ظ„ط´ط®طµظٹ'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () => _signOut(context),
+          ),
+        ],
+      ),
+      body: const Center(
+        child: Text('ظ…ط­طھظˆظ‰ ط§ظ„ظ…ظ„ظپ ط§ظ„ط´ط®طµظٹ ظ‡ظ†ط§'),
+      ),
+    );
+  }
+}

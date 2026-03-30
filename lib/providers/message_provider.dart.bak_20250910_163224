@@ -1,0 +1,242 @@
+// ignore_for_file: unnecessary_null_comparison
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+final _supa = Supabase.instance.client;
+
+/// ط¸â€ ط¸â€¦ط¸ث†ط·آ°ط·آ¬ ط·آ±ط·آ³ط·آ§ط¸â€‍ط·آ©
+class ChatMessage {
+  final String id;
+  final String threadId;
+  final String senderId;
+  final String? body;
+  final String? attachmentUrl;
+  final DateTime createdAt;
+
+  ChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.senderId,
+    required this.body,
+    required this.attachmentUrl,
+    required this.createdAt,
+  });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: m['id'] as String,
+      threadId: m['thread_id'] as String,
+      senderId: m['sender_id'] as String,
+      body: m['body'] as String?,
+      attachmentUrl: m['attachment_url'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String),
+    );
+  }
+}
+
+/// ط¸â€¦ط¸â€‍ط·آ®ط·آµ ط¸â€¦ط·آ­ط·آ§ط·آ¯ط·آ«ط·آ© ط¸â€‍ط·آ¹ط·آ±ط·آ¶ط¸â€،ط·آ§ ط¸ظ¾ط¸ظ¹ ط·آ´ط·آ§ط·آ´ط·آ© ط·آ§ط¸â€‍ط·آ±ط·آ³ط·آ§ط·آ¦ط¸â€‍
+class ThreadSummary {
+  final String threadId;
+  final int unreadCount;
+  final String? lastText;
+  final DateTime? lastAt;
+
+  ThreadSummary({
+    required this.threadId,
+    required this.unreadCount,
+    required this.lastText,
+    required this.lastAt,
+  });
+}
+
+class MessageProvider with ChangeNotifier {
+  // ط·آ­ط·آ§ط¸â€‍ط·آ© ط·آ¹ط·آ§ط¸â€¦ط·آ©
+  List<ThreadSummary> _threads = [];
+  List<ChatMessage> _messages = [];
+  String? _activeThreadId;
+
+  RealtimeChannel? _channel;
+
+  List<ThreadSummary> get threads => _threads;
+  List<ChatMessage> get messages => _messages;
+  String? get activeThreadId => _activeThreadId;
+
+  String get currentUserId => _supa.auth.currentUser!.id;
+
+  /// ط·آ§ط·آ¬ط¸â€‍ط·آ¨ ط·آ£ط¸ث† ط·آ£ط¸â€ ط·آ´ط·آ¦ ط¸â€¦ط·آ­ط·آ§ط·آ¯ط·آ«ط·آ© ط·آ¨ط¸ظ¹ط¸â€  ط·آ§ط¸â€‍ط¸â€¦ط·آ³ط·ع¾ط·آ®ط·آ¯ط¸â€¦ ط·آ§ط¸â€‍ط·آ­ط·آ§ط¸â€‍ط¸ظ¹ ط¸ث†ط·آ§ط¸â€‍ط·آ£ط·آ¯ط¸â€¦ط¸â€ 
+  Future<String> createOrGetThreadWithAdmin() async {
+    final adminId = await _fetchAnyAdminId();
+    if (adminId == null) {
+      throw Exception('ط¸â€‍ط·آ§ ط¸ظ¹ط¸ث†ط·آ¬ط·آ¯ ط·آ­ط·آ³ط·آ§ط·آ¨ Admin ط¸ظ¾ط¸ظ¹ profiles.role!');
+    }
+    final tid = await _createOrGetThread(currentUserId, adminId);
+    return tid;
+  }
+
+  /// ط·آ§ط·آ¬ط¸â€‍ط·آ¨ ط¸â€ڑط·آ§ط·آ¦ط¸â€¦ط·آ© ط·آ§ط¸â€‍ط¸â€¦ط·آ­ط·آ§ط·آ¯ط·آ«ط·آ§ط·ع¾ ط¸â€¦ط·آ¹ ط·آ§ط¸â€‍ط·آ¹ط·آ¯ط·آ§ط·آ¯ط·آ§ط·ع¾
+  Future<void> loadThreads() async {
+    final uid = currentUserId;
+
+    // 1) ط·آ§ط·آ­ط·آµط¸â€‍ ط·آ¹ط¸â€‍ط¸â€° ط¸ئ’ط¸â€‍ thread_id ط·آ§ط¸â€‍ط·ع¾ط¸ظ¹ ط¸ظ¹ط·آ´ط·آ§ط·آ±ط¸ئ’ ط¸ظ¾ط¸ظ¹ط¸â€،ط·آ§ ط·آ§ط¸â€‍ط¸â€¦ط·آ³ط·ع¾ط·آ®ط·آ¯ط¸â€¦
+    final tpResp = await _supa
+        .from('thread_participants')
+        .select('thread_id')
+        .eq('user_id', uid);
+
+    final threadIds = (tpResp as List)
+        .map<String>((e) => e['thread_id'] as String)
+        .toList();
+
+    // 2) ط·آ¹ط·آ¯ط·آ§ط·آ¯ ط·ط›ط¸ظ¹ط·آ± ط·آ§ط¸â€‍ط¸â€¦ط¸â€ڑط·آ±ط¸ث†ط·طŒ ط¸â€¦ط¸â€  ط·آ§ط¸â€‍ط¸â‚¬ View inbox_unread
+    final unreadResp = await _supa
+        .from('inbox_unread')
+        .select('thread_id, unread_count')
+        .eq('user_id', uid);
+
+    final Map<String, int> unreadMap = {
+      for (final r in (unreadResp as List))
+        r['thread_id'] as String: (r['unread_count'] ?? 0) as int
+    };
+
+    // 3) ط·آ¢ط·آ®ط·آ± ط·آ±ط·آ³ط·آ§ط¸â€‍ط·آ© ط¸â€‍ط¸ئ’ط¸â€‍ ط·آ«ط·آ±ط¸ظ¹ط·آ¯ (ط·آ·ط¸â€‍ط·آ¨ ط¸â€¦ط¸â€ ط¸ظ¾ط·آµط¸â€‍ ط¸â€‍ط¸ئ’ط¸â€‍ ط·آ«ط·آ±ط¸ظ¹ط·آ¯ - ط·آ¨ط·آ³ط¸ظ¹ط·آ· ط¸ث†ط¸ث†ط·آ§ط·آ¶ط·آ­)
+    final List<ThreadSummary> list = [];
+    for (final tid in threadIds) {
+      final lastResp = await _supa
+          .from('messages')
+          .select('id, thread_id, sender_id, body, attachment_url, created_at')
+          .eq('thread_id', tid)
+          .order('created_at', ascending: false)
+          .limit(1);
+
+      String? lastText;
+      DateTime? lastAt;
+      if ((lastResp as List).isNotEmpty) {
+        final m = lastResp.first as Map<String, dynamic>;
+        lastText = (m['body'] as String?) ?? (m['attachment_url'] as String?);
+        lastAt = DateTime.tryParse(m['created_at'] as String);
+      }
+      list.add(ThreadSummary(
+        threadId: tid,
+        unreadCount: unreadMap[tid] ?? 0,
+        lastText: lastText,
+        lastAt: lastAt,
+      ));
+    }
+
+    // ط·آ±ط·ع¾ط·آ¨ ط·آ¨ط·آ­ط·آ³ط·آ¨ ط·آ£ط·آ­ط·آ¯ط·آ« ط·آ±ط·آ³ط·آ§ط¸â€‍ط·آ©
+    list.sort((a, b) {
+      final aa = a.lastAt?.millisecondsSinceEpoch ?? 0;
+      final bb = b.lastAt?.millisecondsSinceEpoch ?? 0;
+      return bb.compareTo(aa);
+    });
+
+    _threads = list;
+    notifyListeners();
+  }
+
+  /// ط·ع¾ط·آ­ط¸â€¦ط¸ظ¹ط¸â€‍ ط·آ±ط·آ³ط·آ§ط·آ¦ط¸â€‍ ط·آ«ط·آ±ط¸ظ¹ط·آ¯ ط¸â€¦ط·آ¹ط¸ظ¹ط¸â€کط¸â€  ط¸ث†ط·آ§ط¸â€‍ط·آ§ط·آ´ط·ع¾ط·آ±ط·آ§ط¸ئ’ ط¸ظ¾ط¸ظ¹ Realtime
+  Future<void> openThread(String threadId) async {
+    _activeThreadId = threadId;
+
+    // 1) ط·ع¾ط·آ­ط¸â€¦ط¸ظ¹ط¸â€‍ ط·آ±ط·آ³ط·آ§ط·آ¦ط¸â€‍ ط·آ­ط·آ§ط¸â€‍ط¸ظ¹ط·آ©
+    final resp = await _supa
+        .from('messages')
+        .select('id, thread_id, sender_id, body, attachment_url, created_at')
+        .eq('thread_id', threadId)
+        .order('created_at');
+
+    _messages = (resp as List)
+        .map((e) => ChatMessage.fromMap(e as Map<String, dynamic>))
+        .toList();
+
+    notifyListeners();
+
+    // 2) ط·آ¹ط¸â€‍ط·آ§ط¸â€¦ط·آ© ط¸â€ڑط·آ±ط·آ§ط·طŒط·آ©
+    await _supa.rpc('mark_thread_read', params: {'_thread': threadId});
+
+    // 3) ط·آ§ط¸â€‍ط·آ§ط·آ´ط·ع¾ط·آ±ط·آ§ط¸ئ’ Realtime
+    _channel?.unsubscribe();
+    _channel = _supa
+        .channel('room:messages:$threadId')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'messages',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'thread_id', value: threadId),
+        callback: (payload) {
+          final r = payload.newRecord;
+          if (r != null) {
+            _messages.add(ChatMessage.fromMap(r));
+            notifyListeners();
+          }
+        },
+      )
+      ..subscribe();
+  }
+
+  /// ط·آ¥ط·آ±ط·آ³ط·آ§ط¸â€‍ ط¸â€ ط·آµ
+  Future<void> sendText(String text) async {
+    final tid = _activeThreadId;
+    if (tid == null) return;
+    if (text.trim().isEmpty) return;
+
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': currentUserId,
+      'body': text.trim(),
+    });
+
+    // ط·آ³ط¸ظ¹ط·ع¾ط¸â€¦ ط·آ¥ط·آ¶ط·آ§ط¸ظ¾ط·آ© ط·آ§ط¸â€‍ط·آ±ط·آ³ط·آ§ط¸â€‍ط·آ© ط·آ¹ط·آ¨ط·آ± Realtimeط·إ’ ط¸ث†ط¸â€¦ط·آ¹ ط·آ°ط¸â€‍ط¸ئ’ ط¸â€ ط·آ¶ط·آ¹ ط·ع¾ط·آ­ط·آ¯ط¸ظ¹ط·آ«ط¸â€¹ط·آ§ ط·آ³ط·آ±ط¸ظ¹ط·آ¹ط¸â€¹ط·آ§ ط·آ§ط·آ­ط·ع¾ط¸ظ¹ط·آ§ط·آ·ط¸ظ¹ط¸â€¹ط·آ§:
+    // (ط¸ظ¹ط¸â€¦ط¸ئ’ط¸â€ ط¸ئ’ ط·آ¥ط·آ²ط·آ§ط¸â€‍ط·آ© ط·آ§ط¸â€‍ط·آ³ط·آ·ط·آ±ط¸ظ¹ط¸â€  ط·آ§ط¸â€‍ط·ع¾ط·آ§ط¸â€‍ط¸ظ¹ط¸ظ¹ط¸â€  ط¸â€‍ط¸ث† ط·آ­ط·آ¨ط¸ظ¹ط·ع¾ ط·آ§ط¸â€‍ط·آ§ط·آ¹ط·ع¾ط¸â€¦ط·آ§ط·آ¯ ط·آ¹ط¸â€‍ط¸â€° Realtime ط¸ظ¾ط¸â€ڑط·آ·)
+    // await openThread(tid);
+  }
+
+  /// ط·آ¥ط·ط›ط¸â€‍ط·آ§ط¸â€ڑ ط·آ§ط¸â€‍ط¸â€ڑط¸â€ ط·آ§ط·آ© ط·آ¹ط¸â€ ط·آ¯ ط·آ§ط¸â€‍ط·ع¾ط·آ®ط¸â€‍ط·آµ ط¸â€¦ط¸â€  ط·آ§ط¸â€‍ط¸â€¦ط·آ²ط¸ث†ط·آ¯
+  @override
+  void dispose() {
+    _channel?.unsubscribe();
+    super.dispose();
+  }
+
+  // ----------------- ط·آ£ط·آ¯ط¸ث†ط·آ§ط·ع¾ ط·آ¯ط·آ§ط·آ®ط¸â€‍ط¸ظ¹ط·آ© -----------------
+
+  Future<String?> _fetchAnyAdminId() async {
+    final r = await _supa
+        .from('profiles')
+        .select('id')
+        .eq('role', 'admin')
+        .limit(1);
+
+    if ((r as List).isEmpty) return null;
+    return r.first['id'] as String;
+  }
+
+  Future<String> _createOrGetThread(String userId, String adminId) async {
+    final res = await _supa.rpc('create_or_get_thread', params: {
+      '_user': userId,
+      '_admin': adminId,
+    });
+    return res as String;
+  }
+  /// طھظ‡ظٹط¦ط© ظ…طھظˆط§ظپظ‚ط© ظ…ط¹ ط§ظ„ظƒظˆط¯ ط§ظ„ظ‚ط¯ظٹظ… (ظ„ط§ طھظ†ظپظٹط° ط­ط§ظ„ظٹط§ ط­طھظ‰ ظ„ط§ ظ†ظƒط³ط± ط§ظ„ط£ط²ط±ط§ط±)
+  void initRealtime(dynamic user){
+    // ظٹظ…ظƒظ† ط±ط¨ط· ظ‚ظ†ظˆط§طھ ط¹ط§ظ…ط© ظ„ط§ط­ظ‚ط§
+  }
+  /// ظ‚ط§ط¦ظ…ط© ط§ظپطھط±ط§ط¶ظٹط© ظ„ط¹ط¯ظ… ظƒط³ط± ط´ط§ط±ط© ط§ظ„طھظ†ط¨ظٹظ‡ط§طھ ظپظٹ ظ„ظˆط­ط© ط§ظ„ط£ط¯ظ…ظ†
+  List<dynamic> get adminUnreadByUser => const [];
+  /// ط¹ط¯ط§ط¯ ط§ظپطھط±ط§ط¶ظٹ ظ„ظ…ط³طھط®ط¯ظ… ط¹ط§ط¯ظٹ (0 ط­طھظ‰ ظ†ط±ط¨ط·ظ‡ ظ„ط§ط­ظ‚ط§)
+  int get userPendingUnread => 0;
+  /// ط¥ط±ط³ط§ظ„ ط·ظ„ط¨ ط§ظ„ط³ظ„ط© ط¨طھظˆظ‚ظٹط¹ ظ…ط±ظ† ظٹطھظ…ط§ط´ظ‰ ظ…ط¹ ط§ظ„ط§ط³طھط¯ط¹ط§ط،ط§طھ ط§ظ„ط­ط§ظ„ظٹط©
+  Future<void> sendCartOrder([dynamic a, dynamic b, dynamic c, dynamic d, dynamic e]) async {
+    final tid = _activeThreadId ?? await createOrGetThreadWithAdmin();
+    final parts = <String>[];
+    for (final p in [a,b,c,d,e]) { if (p != null) parts.add(p.toString()); }
+    final text = parts.isEmpty ? 'ط·ظ„ط¨ ط¬ط¯ظٹط¯ ظ…ظ† ط§ظ„ط³ظ„ط©' : 'ط·ظ„ط¨ ط¬ط¯ظٹط¯: ' + parts.join(' | ');
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': currentUserId,
+      'body': text,
+    });
+  }
+}

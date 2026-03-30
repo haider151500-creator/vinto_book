@@ -1,0 +1,231 @@
+﻿﻿// lib/screens/home_screen.dart
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+
+import '../widgets/app_background.dart';
+import '../widgets/bottom_nav.dart';
+import '../widgets/product_card.dart'; // البطاقة القديمة
+import '../widgets/cart_badge_icon.dart';
+
+import '../models/product.dart' as legacy; // نموذج البطاقة القديمة
+import '../services/db/hive_boxes.dart';
+
+import '../providers/product_provider.dart' as supa; // مزوّد Supabase
+
+// شاشات
+import '../screens/cart_screen.dart';
+import '../screens/search_screen.dart';
+import '../screens/add_product_screen.dart';
+import '../screens/edit_product_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  // فئات ثابتة
+  static const List<String> _categories = <String>[
+    'الكل',
+    'هواتف',
+    'ساعات',
+    'ملحقات',
+    'أجهزة منزلية',
+    'ملابس',
+    'أحذية',
+    'ألعاب',
+    'مواد غذائية',
+    'تب',
+    'مواد منزلية',
+    'اخرى',
+    'الكترونيات',
+    'حواسيب',
+    'طابعات',
+    'كاميرات',
+    'كهربائيات',
+    'مطابخ',
+    'مفروشات',
+    'سوبرماركت',
+    'عناية شخصية',
+    'بقالة',
+    'رياضة',
+    'كتب',
+    'أدوات مدرسية',
+  ];
+
+  String _selectedCategory = _categories.first;
+
+  // هل المستخدم أدمن؟
+  bool get _isAdmin => (Boxes.auth.get('is_admin') == true);
+
+  // تحويل Product (Supabase) إلى Product (البطاقة القديمة) عبر fromJson
+  legacy.Product _adaptFromSupabase(supa.Product p) {
+    final map = <String, dynamic>{
+      'id': p.id?.toString() ?? '',
+      'title': p.name ?? '',
+      'price': (p.price ?? 0),
+      // نوفّر cover + images ليتوافق مع البطاقة القديمة
+      'cover': (p.imageUrl ?? ''),
+      'images': (p.imageUrl?.isNotEmpty == true) ? [p.imageUrl] : const <String>[],
+      'rating': ((p.rating ?? 0).toDouble()),
+      'category': (p.category?.isNotEmpty == true) ? p.category : 'أخرى',
+      'description': p.description ?? '',
+    };
+    return legacy.Product.fromDynamic(map);
+  }
+
+  // تصفية وفرز المنتجات
+  List<supa.Product> _filterAndSort(List<supa.Product> items) {
+    final filtered = (_selectedCategory == 'الكل')
+        ? items
+        : items.where((p) => (p.category ?? '').trim() == _selectedCategory).toList();
+
+    // الأحدث أولاً حسب createdAt
+    filtered.sort((a, b) {
+      final at = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bt = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bt.compareTo(at);
+    });
+
+    return filtered;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: Text(
+            "المتجر الالكتروني",
+            style: GoogleFonts.cairo(fontWeight: FontWeight.w700),
+          ),
+          actions: [
+            _AppBarAction(
+              icon: Icons.shopping_cart_outlined,
+              tooltip: 'السلة',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
+              child: const CartBadgeIcon(),
+            ),
+            _AppBarAction(
+              icon: Icons.search,
+              tooltip: 'بحث',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen())),
+            ),
+            if (_isAdmin)
+              _AppBarAction(
+                icon: Icons.add,
+                tooltip: 'إضافة منتج',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AddProductScreen())),
+              ),
+          ],
+        ),
+        bottomNavigationBar: const BottomNav(currentIndex: 0),
+        body: Consumer<supa.ProductProvider>(
+          builder: (_, provider, __) {
+            final items = provider.items;
+            final all = _filterAndSort(items);
+
+            return Column(
+              children: [
+                // تصفية حسب الفئة
+                SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _categories.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final c = _categories[i];
+                      final isSel = _selectedCategory == c;
+                      return ChoiceChip(
+                        label: Text(c, style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
+                        selected: isSel,
+                        onSelected: (_) => setState(() => _selectedCategory = c),
+                      );
+                    },
+                  ),
+                ),
+
+                Expanded(
+                  child: (all.isEmpty)
+                      ? const Center(child: Text('لا توجد منتجات'))
+                      : GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 0.75,
+                          ),
+                          itemCount: all.length,
+                          itemBuilder: (_, i) {
+                            final sp = all[i]; // supabase product
+                            final p = _adaptFromSupabase(sp); // legacy product (للبطاقات القديمة)
+                            return Stack(
+                              children: [
+                                ProductCard(product: p),
+                                if (_isAdmin)
+                                  Positioned(
+                                    right: 0,
+                                    top: 0,
+                                    child: IconButton.filledTonal(
+                                      icon: const Icon(Icons.edit),
+                                      tooltip: 'تعديل',
+                                      onPressed: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => EditProductScreen(product: sp),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _AppBarAction extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final Widget? child;
+  const _AppBarAction({required this.icon, required this.tooltip, required this.onTap, this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (child != null) return child!;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Tooltip(
+            message: tooltip,
+            child: Icon(icon, size: 18, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+}

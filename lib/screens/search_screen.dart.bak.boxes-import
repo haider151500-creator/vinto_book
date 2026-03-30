@@ -1,0 +1,18 @@
+﻿import "package:flutter/material.dart";
+
+class SearchScreen extends StatelessWidget {
+  const SearchScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) { if (Boxes.catalog.isEmpty) { return const Scaffold(body: Center(child: Text('لا توجد نتائج'))); }
+    return Scaffold(
+      appBar: AppBar(title: const Text("بحث")),
+      body: const Center(
+        child: Text("لا توجد نتائج", style: TextStyle(fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+
+

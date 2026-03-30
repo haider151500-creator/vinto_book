@@ -1,0 +1,122 @@
+name: flutter_app
+description: A new Flutter project with Premium Dark Ambient Glass UI
+publish_to: "none"
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 🌍 تعريب ومواد
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
+
+  # 🧩 State Management
+  provider: ^6.1.2
+  shared_preferences: ^2.2.2
+
+  # 🔐 الأذونات
+  permission_handler: ^11.0.1
+
+  # 🖼️ وسائط / رفع (صور + فيديو)
+  image: ^4.0.17
+  image_picker: ^1.0.6
+  image_picker_for_web: ^3.1.0
+  mime: ^1.0.4
+
+  # 🎬 تشغيل الفيديو (ريلز) - تم تبسيطها وإزالة pro_video_player
+  video_player: ^2.9.2
+  video_player_web: ^2.3.2
+  chewie: ^1.8.5
+  visibility_detector: ^0.4.0+2
+  
+  # ✅ ملاحظة: تم إزالة pro_video_player (غير موجود على pub.dev)
+
+  # 🌐 شبكة / HTTP
+  http: ^1.1.2
+  url_launcher: ^6.1.14
+  uuid: ^4.3.3
+
+  # 🧩 Supabase
+  supabase_flutter: ^2.10.0
+  postgrest: ^2.1.3
+
+  # 📤 مشاركة
+  share_plus: ^7.2.1
+
+  # 🔥 Firebase Push Notifications
+  firebase_core: ^4.2.0
+  firebase_messaging: ^16.0.3
+
+  # 🎙️ المساعد الصوتي
+  speech_to_text: ^7.0.1
+  flutter_tts: ^4.1.1
+
+  # 🧭 مسارات وملفات
+  path: ^1.9.0
+  path_provider: ^2.1.2
+
+  # 💾 الكاش والأوفلاين
+  cached_network_image: ^3.2.3
+  flutter_cache_manager: ^3.3.1
+  connectivity_plus: ^6.0.3
+
+  # 🧱 واجهة عرض مرنة
+  flutter_staggered_grid_view: ^0.7.0
+
+  # -----------------------------------
+  # 🔥 النظام الجديد لرفع الفيديو
+  # -----------------------------------
+  flutter_video_info: ^1.3.0
+  video_thumbnail: ^0.5.3
+  video_compress: ^3.1.2  # ✅ تم التحديث إلى أحدث إصدار
+
+  # ✨ خطوط احترافية
+  google_fonts: ^6.1.0
+
+  # حفظ الفيديو في المعرض
+  gal: ^2.3.0
+  dio: ^5.4.0
+
+  # ===================================
+  # 🔥 حزم التصميم Dark Premium Ambient
+  # ===================================
+
+  # 📍 GPS - للحصول على موقع المستخدم
+  geolocator: ^10.1.0
+
+  # ✨ Animations - حركات ناعمة
+  flutter_animate: ^4.5.0
+
+  # 🪟 Glass effect - تأثير زجاجي محسن
+  glassmorphism: ^3.0.0
+
+  # ✅ إضافة حزمة لمنع السكون أثناء تشغيل الفيديو
+  wakelock_plus: ^1.1.4
+
+  # ✅ إضافة حزمة لتحسين أداء القوائم
+  flutter_staggered_animations: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # assets:
+  #   - assets/images/
+  #   - assets/icons/
+
+  # fonts:
+  #   - family: Cairo
+  #     fonts:
+  #       - asset: assets/fonts/Cairo-Regular.ttf
+  #       - asset: assets/fonts/Cairo-Bold.ttf
+  #         weight: 700

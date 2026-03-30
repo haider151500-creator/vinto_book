@@ -1,0 +1,113 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../supa_client.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _loading = false;
+  String? _error;
+
+  Future<void> _signIn() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await Supa.client.auth.signInWithPassword(
+        email: _email.text.trim(),
+        password: _password.text,
+      );
+    } on AuthException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _signUp() async {
+  setState(() { _loading = true; _error = null; });
+  try {
+    final res = await Supa.client.auth.signUp(
+      email: _email.text.trim(),
+      password: _password.text,
+    );
+
+    // لو عاد user نحاول إنشاء/تحديث صف profiles
+    final user = res.user;
+    if (user != null) {
+      await Supa.client
+          .from('profiles')
+          .upsert({'id': user.id}).select();
+    }
+  } on AuthException catch (e) {
+    setState(() => _error = e.message);
+  } catch (e) {
+    setState(() => _error = e.toString());
+  } finally {
+    setState(() => _loading = false);
+  }
+});
+    try {
+      await Supa.client.auth.signUp(
+        email: _email.text.trim(),
+        password: _password.text,
+      );
+    } on AuthException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TextField(
+                controller: _email,
+                decoration:
+                    const InputDecoration(labelText: 'ط§ظ„ط¨ط±ظٹط¯ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ')),
+            const SizedBox(height: 12),
+            TextField(
+                controller: _password,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'ظƒظ„ظ…ط© ط§ظ„ظ…ط±ظˆط±')),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+              ),
+            const SizedBox(height: 16),
+            if (_loading)
+              const CircularProgressIndicator()
+            else
+              Row(
+                children: [
+                  Expanded(
+                      child: ElevatedButton(
+                          onPressed: _signIn, child: const Text('ط¯ط®ظˆظ„'))),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: OutlinedButton(
+                          onPressed: _signUp,
+                          child: const Text('طھط³ط¬ظٹظ„ ط¬ط¯ظٹط¯'))),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

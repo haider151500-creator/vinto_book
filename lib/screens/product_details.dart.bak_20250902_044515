@@ -1,0 +1,197 @@
+﻿import 'package:flutter_app/widgets/comment_sheet.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import "package:flutter/material.dart";
+import "../models/product.dart";
+import "../widgets/rating_stars.dart";
+import "../services/utils/format.dart";
+import "../services/utils/strings.dart";
+import "../services/utils/image_source.dart";
+import "../services/db/hive_boxes.dart";
+import "fullscreen_gallery.dart";
+import "edit_product_screen.dart";
+
+class ProductDetails extends StatefulWidget {
+  final Product product;
+  const ProductDetails({super.key, required this.product});
+
+  @override
+  State<ProductDetails> createState() => _ProductDetailsState();
+}
+
+class _ProductDetailsState extends State<ProductDetails> {
+  late final PageController _pc;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pc = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  void _addToCart(Product p) {
+    final id = p.id;
+    final current = (Boxes.cart.get(id) ?? 0) as int;
+    Boxes.cart.put(id, current + 1);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(T.of(context, 'add_to_cart'))));
+    setState(() {});
+  }
+
+  void _toggleFav(Product p) {
+    final id = p.id;
+    final isFav = Boxes.favs.get(id) != null;
+    if (isFav) {
+      Boxes.favs.delete(id);
+    } else {
+      Boxes.favs.put(id, DateTime.now().millisecondsSinceEpoch);
+      Boxes.catalog.put(id, p.toJson()); // احتياط: خزن نسخة
+    }
+    setState(() {});
+  }
+
+  Future<void> _deleteProduct(Product p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text("حذف المنتج"),
+        content: const Text("هل أنت متأكد من حذف هذا المنتج"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("إلغاء")),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text("حذف")),
+        ],
+      ),
+    );
+    if (ok == true) {
+      Boxes.catalog.delete(p.id);
+      Boxes.cart.delete(p.id);
+      Boxes.favs.delete(p.id);
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم حذف المنتج")));
+      }
+    }
+  }
+
+  Future<void> _editProduct(Product p) async {
+    final changed = await Navigator.push(context,
+      MaterialPageRoute(builder: (_) => EditProductScreen(product: p)));
+    if (changed == true && mounted) setState(() {}); // سيقرأ p من Hive أدناه
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // إن كان هناك نسخة محدثة في الكاتالوج استخدمها
+    final raw = Boxes.catalog.get(widget.product.id);
+    final Product p = (raw is Map)
+        ? Product.fromJson(Map<String, dynamic>.from(raw))
+        : widget.product;
+
+    final imgs = p.images.isNotEmpty ? p.images : [p.cover];
+    final isAdmin = (Boxes.auth.get('is_admin') == true);
+    final isLocal = Boxes.catalog.get(p.id) != null;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (isAdmin && isLocal)
+            IconButton(onPressed: () => _editProduct(p), icon: const Icon(Icons.edit), tooltip: "تعديل"),
+          if (isAdmin && isLocal)
+            IconButton(onPressed: () => _deleteProduct(p), icon: const Icon(Icons.delete_forever), tooltip: "حذف"),
+          IconButton(
+            onPressed: () => _toggleFav(p),
+            icon: Icon(Boxes.favs.get(p.id) != null ? Icons.favorite : Icons.favorite_border),
+          ),
+        ],
+      ),
+      body: ListView(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pc,
+                  onPageChanged: (i) => setState(() => _index = i),
+                  itemCount: imgs.length,
+                  itemBuilder: (c, i) => GestureDetector(
+                    onTap: () {
+                      Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => FullscreenGallery(images: imgs, initialIndex: i)));
+                    },
+                    child: anyImageWidget(imgs[i], fit: BoxFit.cover),
+                  ),
+                ),
+                Positioned(
+                  bottom: 8, left: 0,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(imgs.length, (j) =>
+                      Container(
+                        width: 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(
+                          color: _index == j ? Colors.white : Colors.white54,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Expanded(child: Text(p.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+                  RatingStars(rating: p.rating, size: 18),
+                ]),
+                const SizedBox(height: 6),
+                if (p.category.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(12)),
+                    child: Text(p.category, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
+                const SizedBox(height: 10),
+                Text(formatCurrency(p.price, context), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                if (p.description.isNotEmpty)
+                  Text(p.description, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _addToCart(p),
+                  icon: const Icon(Icons.add_shopping_cart),
+                  label: Text(T.of(context, 'add_to_cart')),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+
+
+

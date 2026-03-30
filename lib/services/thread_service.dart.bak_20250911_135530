@@ -1,0 +1,47 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class ThreadService {
+  final SupabaseClient _supa;
+  ThreadService(this._supa);
+
+  // فك نتيجة RPC لأي شكل محتمل وأرجع UUID كنص
+  String _decodeTid(dynamic res) {
+    if (res is String) return res;
+    if (res is Map) {
+      if (res["ensure_user_thread"] is String) return res["ensure_user_thread"] as String;
+      if (res["id"] is String) return res["id"] as String;
+      if (res.values.isNotEmpty) return res.values.first.toString();
+    }
+    if (res is List && res.isNotEmpty) {
+      final first = res.first;
+      if (first is String) return first;
+      if (first is Map && first.values.isNotEmpty) return first.values.first.toString();
+    }
+    return res.toString();
+  }
+
+  Future<String> ensureUserThread() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final dynamic res = await _supa.rpc('ensure_user_thread').single();
+    final tid = _decodeTid(res);
+
+    final uuidRe = RegExp(r'^[0-9a-fA-F-]{36}$');
+    if (!uuidRe.hasMatch(tid)) {
+      throw Exception('قيمة thread id غير متوقعة من RPC: $tid');
+    }
+    return tid;
+  }
+
+  Future<void> sendMessage({required String threadId, required String text}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await _supa.from('messages').insert({
+      'thread_id': threadId,
+      'sender_id': uid,
+      'content': trimmed,
+    });
+  }
+}

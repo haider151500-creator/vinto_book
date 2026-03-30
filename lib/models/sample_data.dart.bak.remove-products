@@ -1,0 +1,56 @@
+﻿import "product.dart";
+
+class SampleData {
+  static final List<Product> products = [
+    Product(
+      id: "1",
+      title: "هاتف ذكي",
+      image: "assets/images/placeholder.png",
+      images: ["assets/images/placeholder.png"],
+      price: 150.0,
+      rating: 4.5,
+      category: "موبايلات",
+      description: "هاتف بمواصفات جيدة للاستخدام اليومي.",
+    ),
+    Product(
+      id: "2",
+      title: "حاسوب محمول",
+      image: "assets/images/placeholder.png",
+      images: ["assets/images/placeholder.png"],
+      price: 799.0,
+      rating: 4.3,
+      category: "كمبيوتر",
+      description: "لابتوب عملي للدراسة والعمل.",
+    ),
+    Product(
+      id: "3",
+      title: "تيشيرت قطن",
+      image: "assets/images/placeholder.png",
+      images: ["assets/images/placeholder.png"],
+      price: 12.0,
+      rating: 4.1,
+      category: "ملابس",
+      description: "قماش قطني مريح.",
+    ),
+    Product(
+      id: "4",
+      title: "عطر رجالي",
+      image: "assets/images/placeholder.png",
+      images: ["assets/images/placeholder.png"],
+      price: 35.0,
+      rating: 4.6,
+      category: "عطور",
+      description: "رائحة ثابتة وأنيقة.",
+    ),
+  ];
+
+  static Product? byId(String id) {
+    try {
+      return products.firstWhere((p) => p.id == id);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+

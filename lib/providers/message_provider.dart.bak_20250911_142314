@@ -1,0 +1,263 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+
+const String kAdminId = '6bcbffc6-d5f5-4a10-8e9a-534b8703eecf';
+final _supa = Supabase.instance.client;
+
+class ChatMessage {
+  final String id;
+  final String threadId;
+  final String senderId;
+  final String? body;
+  final String? attachmentUrl;
+  final DateTime createdAt;
+
+  ChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.senderId,
+    required this.body,
+    required this.attachmentUrl,
+    required this.createdAt });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: m['id'].toString(),
+      threadId: m['thread_id'].toString(),
+      senderId: m['sender_id'].toString(),
+      body: m['body'].toString()?,
+      attachmentUrl: m['attachment_url'].toString()?,
+      createdAt: DateTime.parse(m['created_at'].toString()),
+    );
+  }
+}
+
+class ThreadSummary {
+  final String threadId;
+  final int unreadCount;
+  final String? lastText;
+  final DateTime? lastAt;
+
+  ThreadSummary({
+    required this.threadId,
+    required this.unreadCount,
+    this.lastText,
+    this.lastAt });
+}
+
+class MessageProvider with ChangeNotifier {
+  final List<ThreadSummary> _threads = [];
+  final List<ChatMessage> _messages = [];
+  String? _activeThreadId;
+
+  // ====== Getters expected by UI ======
+  List<ThreadSummary> get threads => _threads;
+  List<ChatMessage> get messages => _messages;
+  String? get activeThreadId => _activeThreadId;
+  String get currentUserId => _supa.auth.currentUser!.id;
+
+  // طھظˆط§ظپظ‚ ظ…ط¹ ط´ظٹظپط±ط§طھ ظ…ظˆط¬ظˆط¯ط©
+  List<dynamic> get adminUnreadByUser => const [];
+  int get userPendingUnread => 0;
+
+  bool get isLoggedIn => _supa.auth.currentUser != null;
+  String? get currentUserIdOrNull => _supa.auth.currentUser?.id;
+
+  // ====== Auth helpers (Email/Password) ======
+  Future<void> signUpWithEmail({
+    required String email,
+    required String password }) async {
+    await _supa.auth.signUp(email: email, password: password);
+  }
+
+  Future<void> signInWithEmail({
+    required String email,
+    required String password }) async {
+    await _supa.auth.signInWithPassword(email: email, password: password);
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    await _supa.auth.signOut();
+    _threads.clear();
+    _messages.clear();
+    _activeThreadId = null;
+    notifyListeners();
+  }
+
+  void listenAuthChanges(void Function(AuthChangeEvent) onChange) {
+    _supa.auth.onAuthStateChange.listen((data) {
+      onChange(data.event);
+    });
+  }
+
+  // ====== Threads ======
+  Future<void> loadThreads() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) return;
+
+    final rows = await _supa
+        .from('threads')
+        .select('id, created_at')
+        .eq('user_id', uid)
+        .order('created_at', ascending: false);
+
+    _threads
+      ..clear()
+      ..addAll((rows as List).map((e) {
+        final m = e as Map<String, dynamic>;
+        return ThreadSummary(
+          threadId: m['id'].toString(),
+          unreadCount: 0,
+          lastText: null,
+          lastAt: m['created_at'] != null
+              ? DateTime.tryParse(m['created_at'].toString())
+              : null,
+        );
+      }));
+
+    notifyListeners();
+  }
+
+  Future<void> openThread(String threadId) async {
+    _activeThreadId = threadId;
+    await loadMessages(threadId);
+    await watchMessages(threadId);
+  }
+
+  Future<void> sendText(String text, {String? threadId}) async {
+    await sendMessage(text, threadId: threadId);
+  }
+
+  /// طھظˆط§ظپظ‚ ظ…ط¹ ط§ظ„ظƒظˆط¯ ط§ظ„ظ‚ط¯ظٹظ… ط§ظ„ط°ظٹ ظٹط·ظ„ط¨ ط¥ظ†ط´ط§ط،/ط¥ط±ط¬ط§ط¹ ط®ظٹط· ظ…ط¹ ط§ظ„ط£ط¯ظ…ظ†.
+  Future<String> createOrGetThreadWithAdmin() async {
+    return _createUserThreadIfNeeded();
+  }
+
+  Future<void> startChatWithAdmin() async {
+    if (_supa.auth.currentUser == null) {
+      throw StateError('ط§ظ„ط±ط¬ط§ط، طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ط£ظˆظ„ظ‹ط§.');
+    }
+    final threadId = await _createUserThreadIfNeeded();
+    await openThread(threadId);
+  }
+
+  // ====== Messages ======
+  Future<void> loadMessages(String threadId) async {
+    final rows = await _supa
+        .from('messages')
+        .select('id, thread_id, sender_id, body, attachment_url, created_at')
+        .eq('thread_id', threadId)
+        .order('created_at', ascending: true);
+
+    _messages
+      ..clear()
+      ..addAll((rows as List)
+          .map((e) => ChatMessage.fromMap(e as Map<String, dynamic>)));
+    notifyListeners();
+  }
+
+  Future<void> watchMessages(String threadId) async {
+    // ظ„طھظپط§ط¯ظٹ ظ…ط´ط§ظƒظ„ ط§ظ„ط¥طµط¯ط§ط±ط§طھطŒ ط£ظˆظ‚ظپظ†ط§ ط§ظ„ط§ط´طھط±ط§ظƒ ط§ظ„ط­ظٹ ظ…ط¤ظ‚طھظ‹ط§.
+    // ظٹظ…ظƒظ†ظƒ ظ„ط§ط­ظ‚ظ‹ط§ طھظپط¹ظٹظ„ Realtime ط¹ط¨ط± RealtimeChannel.
+  }
+
+  Future<void> sendMessage(String text, {String? threadId}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw StateError('ظٹط¬ط¨ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ظ‚ط¨ظ„ ط¥ط±ط³ط§ظ„ ط§ظ„ط±ط³ط§ط¦ظ„.');
+
+    final tid = threadId ?? await _createUserThreadIfNeeded();
+
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': uid,
+      'body': text });
+
+    await loadMessages(tid);
+  }
+
+  /// ط¥ط±ط³ط§ظ„ ط·ظ„ط¨ ط§ظ„ط³ظ„ط© â€” ظٹط¯ط¹ظ… ط£ط³ظ…ط§ط، ط¨ط§ط±ط§ظ…ظٹطھط±ط§طھ ظ‚ط¯ظٹظ…ط© ظˆط­ط¯ظٹط«ط©
+  Future<void> sendCartOrder({
+    dynamic userName,
+    dynamic userPhone,
+    dynamic userAddress,
+    dynamic cartItems,
+    dynamic totalPrice, // ط§ظ„ط§ط³ظ… ط§ظ„ط­ط¯ظٹط«
+    dynamic total, // ط§ظ„ط§ط³ظ… ط§ظ„ظ‚ط¯ظٹظ… ط§ظ„ظ‚ط§ط¯ظ… ظ…ظ† cart_screen.dart
+    dynamic notes,
+    Map<String, dynamic>? extra,
+    String? threadId }) async {
+    final List<String> parts = [];
+
+    if (userName != null) parts.add('ط§ظ„ط§ط³ظ…=$userName');
+    if (userPhone != null) parts.add('ط§ظ„ظ‡ط§طھظپ=$userPhone');
+    if (userAddress != null) parts.add('ط§ظ„ط¹ظ†ظˆط§ظ†=$userAddress');
+    if (cartItems != null) parts.add('ط§ظ„ط¹ظ†ط§طµط±=$cartItems');
+
+    final effectiveTotal = totalPrice ?? total;
+    if (effectiveTotal != null) parts.add('ط§ظ„ط¥ط¬ظ…ط§ظ„ظٹ=$effectiveTotal');
+
+    if (notes != null) parts.add('ظ…ظ„ط§ط­ط¸ط©=$notes');
+
+    if (extra != null) {
+      for (final kv in extra.entries) {
+        if (kv.value != null) parts.add('${kv.key}=${kv.value}');
+      }
+    }
+
+    final text =
+        parts.isEmpty ? 'ط·ظ„ط¨ ط¬ط¯ظٹط¯ ظ…ظ† ط§ظ„ط³ظ„ط©' : 'ط·ظ„ط¨ ط¬ط¯ظٹط¯: ${parts.join(' | ')}';
+
+    await sendMessage(text, threadId: threadId);
+  }
+
+  // ====== Helpers ======
+  Future<String> _createUserThreadIfNeeded() async {
+  final uid = _supa.auth.currentUser?.id;
+  if (uid == null) {
+    throw StateError('ظٹط¬ط¨ طھط³ط¬ظٹظ„ ط§ظ„ط¯ط®ظˆظ„ ظ‚ط¨ظ„ ط¥ظ†ط´ط§ط، ط§ظ„ظ…ط­ط§ط¯ط«ط©.');
+  }
+
+  // ظ‡ظ„ ظٹظˆط¬ط¯ ط®ظٹط· ط³ط§ط¨ظ‚ ظ„ظ‡ط°ط§ ط§ظ„ظ…ط³طھط®ط¯ظ… (ظ…ط¹ ظ†ظپط³ ط§ظ„ط£ط¯ظ…ظ†)
+  final existing = await _supa
+      .from('threads')
+      .select('id')
+      .eq('user_id', uid)
+      .eq('admin_id', kAdminId) // ظ…ظ‡ظ… ظ„ظˆ ظٹظˆط¬ط¯ ط£ظƒط«ط± ظ…ظ† ط£ط¯ظ…ظ†
+      .limit(1);
+
+  if (existing is List && existing.isNotEmpty) {
+    final m = existing.first as Map<String, dynamic>;
+    final id = m['id'].toString()?;
+    if (id != null) return id;
+  }
+
+  // ظ„ط§ ظٹظˆط¬ط¯ -> ط£ظ†ط´ط¦ ظˆط§ط­ط¯ط§ ظ…ط¹ admin_id
+  final inserted = await _supa
+      .from('threads')
+      .insert({'user_id': uid})
+      .select('id')
+      .single();
+
+  final newId = (inserted as Map<String, dynamic>)['id'].toString()?;
+  if (newId == null) {
+    throw StateError('طھط¹ط°ط± ط¥ظ†ط´ط§ط، ط§ظ„ظ…ط­ط§ط¯ط«ط© (id=null).');
+  }
+  return newId;
+}
+
+  // ====== Compatibility stubs ======
+  void initRealtime(dynamic user) {
+    // ظ…طھط±ظˆظƒ ظپط§ط±ط؛ظ‹ط§ ظ„ظ„طھظˆط§ظپظ‚ ظ…ط¹ ط§ظ„ظƒظˆط¯ ط§ظ„ظ…ظˆط¬ظˆط¯ ظپظٹ root_shell.dart
+  }
+
+  RealtimeChannel? _channel;
+
+  @override
+  void dispose() {
+    _channel?.unsubscribe();
+    super.dispose();
+  }
+}

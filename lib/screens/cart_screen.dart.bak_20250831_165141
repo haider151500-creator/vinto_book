@@ -1,0 +1,242 @@
+﻿// lib/screens/cart_screen.dart
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../providers/cart_provider.dart'; // يفترض وجوده ضمن مشروعك
+
+class CartScreen extends StatelessWidget {
+  const CartScreen({super.key});
+
+  NumberFormat get fmt => NumberFormat('#,##0', 'ar');
+
+  // استخراج اسم المنتج (يدعم Map أو Model)
+  String _itemTitle(dynamic item) {
+    try {
+      if (item is Map) {
+        return (item['title'] ?? item['name'] ?? '').toString();
+      }
+      // حاول الوصول لحقول شائعة في الموديل
+      return (item.title ?? item.name ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // استخراج السعر (يدعم Map أو Model)
+  num _itemPrice(dynamic item) {
+    try {
+      if (item is Map) {
+        final v = item['price'] ?? item['amount'] ?? 0;
+        if (v is num) return v;
+        return num.tryParse(v.toString()) ?? 0;
+      }
+      final v = (item.price ?? item.amount ?? 0);
+      if (v is num) return v;
+      return num.tryParse(v.toString()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  // استخراج الكمية (يدعم Map أو Model)
+  int _itemQty(dynamic item) {
+    try {
+      if (item is Map) {
+        final v = item['qty'] ?? item['quantity'] ?? 1;
+        if (v is int) return v;
+        return int.tryParse(v.toString()) ?? 1;
+      }
+      final v = (item.qty ?? item.quantity ?? 1);
+      if (v is int) return v;
+      return int.tryParse(v.toString()) ?? 1;
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  // بناء سطر واتساب لكل عنصر
+  String _lineForWhatsApp(dynamic item) {
+    final title = _itemTitle(item);
+    final price = _itemPrice(item);
+    final qty = _itemQty(item);
+    final sub = price * qty;
+    return "• $title × $qty = ${fmt.format(sub)} د.ع";
+    // إذا ترغب بالعملة بدون 'د.ع' عدّل السطر أعلاه
+  }
+
+  Future<void> _sendOrderViaWhatsApp(BuildContext context) async {
+    final cart = context.read<CartProvider>();
+    final items = cart.items; // يُفترض أنها قائمة عناصر السلة
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('السلة فارغة')),
+      );
+      return;
+    }
+
+    final total = cart.total; // إجمالي السلة
+    final lines = items.map(_lineForWhatsApp).join('\n');
+    final msg = StringBuffer()
+      ..writeln("طلب جديد من المتجر:")
+      ..writeln(lines)
+      ..writeln("---------------------")
+      ..writeln("الإجمالي: ${fmt.format(total)} د.ع");
+
+    // ضع رقمك هنا بصيغة دولية (مثال عراق: 964+رقم بدون 0)
+    // إذا كنت تحفظ الرقم في إعدادات، اجلبه بدلاً من الثابت.
+    const phoneE164 = '9647813824203'; // عدّله لرقمك
+
+    final uri = Uri.parse(
+      'https://wa.me/$phoneE164?text=${Uri.encodeComponent(msg.toString())}',
+    );
+
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح واتساب')),
+      );
+    }
+  }
+
+  void _clearCart(BuildContext context) {
+    final cart = context.read<CartProvider>();
+    cart.clear();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تم تفريغ السلة')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<CartProvider>(
+      builder: (context, cart, _) {
+        final items = cart.items;
+        final total = cart.total;
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('سلة المشتريات'),
+          ),
+          body: items.isEmpty
+              ? const Center(child: Text('السلة فارغة'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final it = items[i];
+                    final title = _itemTitle(it);
+                    final price = _itemPrice(it);
+                    final qty = _itemQty(it);
+                    final sub = price * qty;
+
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      title: Text(
+                        title,
+                        style: GoogleFonts.tajawal(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'السعر: ${fmt.format(price)} د.ع   |   الكمية: $qty',
+                        style: GoogleFonts.tajawal(fontSize: 13),
+                      ),
+                      trailing: Text(
+                        fmt.format(sub),
+                        style: GoogleFonts.tajawal(fontWeight: FontWeight.w800),
+                      ),
+                      // إذا عندك تحكم +/- للكمية، استبدل trailing/leading حسب منطقك
+                    );
+                  },
+                ),
+
+          // ======= القسم السفلي (المجموع فوق زر الطلب) =======
+          bottomNavigationBar: Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8)],
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // === المجموع أولاً ===
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'الإجمالي',
+                        style: GoogleFonts.tajawal(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        '${fmt.format(total)} د.ع',
+                        style: GoogleFonts.tajawal(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // === الأزرار ثانياً ===
+                  Row(
+                    children: [
+                      // تفريغ السلة
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                            textStyle: const TextStyle(fontSize: 14),
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () => _clearCart(context),
+                          icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                          label: Text(
+                            'تفريغ السلة',
+                            style: GoogleFonts.tajawal(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+
+                      // طلب عبر واتساب
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                            textStyle: const TextStyle(fontSize: 14),
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: items.isEmpty ? null : () => _sendOrderViaWhatsApp(context),
+                          icon: const Icon(Icons.send, size: 18),
+                          label: Text(
+                            'طلب عبر واتساب',
+                            style: GoogleFonts.tajawal(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

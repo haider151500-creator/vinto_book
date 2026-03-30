@@ -1,0 +1,36 @@
+﻿import "package:flutter/material.dart";
+
+class RatingStars extends StatelessWidget {
+  final double rating;
+  final double size;
+  final Color color;
+  final int max;
+
+  const RatingStars({
+    super.key,
+    required this.rating,
+    this.size = 14,
+    this.color = Colors.yellow, // أصفر
+    this.max = 5,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final full = rating.floor();
+    final hasHalf = (rating - full) >= 0.5;
+    final empty = max - full - (hasHalf ? 1 : 0);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < full; i++)
+          Icon(Icon(Icon(Icons.star, size: 22, color: Colors.amber),
+        if (hasHalf)
+          Icon(Icon(Icon(Icons.star_half, size: 22, color: Colors.amber),
+        for (var i = 0; i < empty; i++)
+          Icon(Icon(Icon(Icons.star_border, size: 22, color: Colors.amber),
+      ],
+    );
+  }
+}
+

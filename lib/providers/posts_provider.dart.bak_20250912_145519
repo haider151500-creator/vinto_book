@@ -1,0 +1,124 @@
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+class PostsProvider extends ChangeNotifier {
+  final SupabaseClient sb = Supabase.instance.client;
+
+  List<Map<String, dynamic>> _posts = [];
+  List<Map<String, dynamic>> _stories = [];
+  bool _loadingPosts = false;
+  bool _loadingStories = false;
+
+  List<Map<String, dynamic>> get posts => _posts;
+  List<Map<String, dynamic>> get stories => _stories;
+  bool get loadingPosts => _loadingPosts;
+  bool get loadingStories => _loadingStories;
+
+  Future<void> reload({String? q}) async {
+    _loadingPosts = true;
+    notifyListeners();
+    try {
+      final sel = sb.from('posts').select('*').order('created_at', ascending: false);
+      final data = (q != null && q.trim().isNotEmpty)
+          ? await sel.ilike('body', '%%')
+          : await sel;
+      _posts = (data as List).cast<Map<String, dynamic>>();
+    } catch (e) {
+      if (kDebugMode) print('reload posts error: \');
+    } finally {
+      _loadingPosts = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadStories() async {
+    _loadingStories = true;
+    notifyListeners();
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final data = await sb
+          .from('stories')
+          .select('*')
+          .gt('expires_at', nowIso)
+          .order('created_at', ascending: false);
+      _stories = (data as List).cast<Map<String, dynamic>>();
+    } catch (e) {
+      if (kDebugMode) print('load stories error: \');
+    } finally {
+      _loadingStories = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> createPostFromDraft(Map<String, dynamic> draft) async {
+    final uid = sb.auth.currentUser?.id;
+    if (uid == null) throw 'لم يتم تسجيل الدخول';
+
+    String? imageUrl;
+    final bytes = draft['image_bytes'];
+    if (bytes is Uint8List) {
+      final path = 'posts/\/\.jpg';
+      await sb.storage.from('media').uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
+      );
+      imageUrl = sb.storage.from('media').getPublicUrl(path);
+    }
+
+    final row = await sb
+        .from('posts')
+        .insert({
+          'author_id': uid,
+          'body': draft['body'],
+          'privacy': draft['privacy'] ?? 'public',
+          'music_url': draft['music_url'],
+          'image_url': imageUrl,
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .select()
+        .single();
+
+    await reload();
+    return row as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createStory({required XFile image, String? musicUrl}) async {
+    final bytes = await image.readAsBytes();
+    return createStoryFromBytes(bytes, musicUrl: musicUrl);
+  }
+
+  Future<Map<String, dynamic>> createStoryFromBytes(Uint8List bytes, {String? musicUrl}) async {
+    final uid = sb.auth.currentUser?.id;
+    if (uid == null) throw 'لم يتم تسجيل الدخول';
+
+    final path = 'stories/\/\.jpg';
+    await sb.storage.from('media').uploadBinary(
+      path,
+      bytes,
+      fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
+    );
+    final url = sb.storage.from('media').getPublicUrl(path);
+
+    final now = DateTime.now().toUtc();
+    final expires = now.add(const Duration(hours: 24));
+
+    final row = await sb
+        .from('stories')
+        .insert({
+          'user_id': uid,
+          'image_url': url,
+          'music_url': musicUrl,
+          'created_at': now.toIso8601String(),
+          'expires_at': expires.toIso8601String(),
+        })
+        .select()
+        .single();
+
+    await loadStories();
+    return row as Map<String, dynamic>;
+  }
+}

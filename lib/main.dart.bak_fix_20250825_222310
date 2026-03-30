@@ -1,0 +1,151 @@
+﻿import 'package:flutter/services.dart';
+import 'providers/product_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter/material.dart';
+import "package:flutter_localizations/flutter_localizations.dart";
+import "package:google_fonts/google_fonts.dart";
+
+import "screens/home_screen.dart";
+import "services/db/hive_boxes.dart";
+
+const bool WIPE_ON_START = false;
+
+TextTheme _arabicTextTheme(TextTheme base) {
+  TextStyle? tweak(TextStyle? s, {bool bold = false, bool shadow = false}) {
+    if (s == null) return s;
+    return s.copyWith(
+      fontFamily: GoogleFonts.tajawal().fontFamily,
+      letterSpacing: 0,
+      height: 1.25,
+      fontWeight: bold ? FontWeight.w600 : s.fontWeight,
+      shadows: shadow
+          ? const [Shadow(color: Colors.black26, offset: Offset(0, 1), blurRadius: 2)]
+          : s.shadows,
+    );
+  }
+
+  // لا نستخدم apply() إطلاقا لتفادي crash على الويب
+  final t = base;
+  return t.copyWith(
+    // نصوص عامة
+    bodyLarge: tweak(t.bodyLarge),
+    bodyMedium: tweak(t.bodyMedium),
+    bodySmall: tweak(t.bodySmall),
+    // عناوين وأزرار بخط أعرض قليلا وظل خفيف
+    titleLarge: tweak(t.titleLarge, bold: true, shadow: true),
+    titleMedium: tweak(t.titleMedium, bold: true),
+    titleSmall: tweak(t.titleSmall, bold: true),
+    labelLarge: tweak(t.labelLarge, bold: true),
+    labelMedium: tweak(t.labelMedium, bold: true),
+    labelSmall: tweak(t.labelSmall, bold: true),
+    headlineSmall: tweak(t.headlineSmall, bold: true),
+    headlineMedium: tweak(t.headlineMedium, bold: true),
+    headlineLarge: tweak(t.headlineLarge, bold: true),
+  );
+}
+
+ThemeData _buildArabicTheme() {
+  final base = ThemeData(
+    useMaterial3: true,
+    colorSchemeSeed: Colors.blue,
+  );
+
+  final textTheme = _arabicTextTheme(GoogleFonts.tajawalTextTheme(base.textTheme));
+  const btnText = TextStyle(letterSpacing: 0, fontWeight: FontWeight.w600);
+
+  return base.copyWith(
+    textTheme: textTheme,
+    primaryTextTheme: textTheme,
+
+    appBarTheme: AppBarTheme(
+  backgroundColor: Colors.transparent,
+  iconTheme: const IconThemeData(color: Colors.blue),
+  actionsIconTheme: const IconThemeData(color: Colors.blue),
+  titleTextStyle: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+  systemOverlayStyle: const SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.light, statusBarBrightness: Brightness.dark),
+),
+  actionsIconTheme: const IconThemeData(color: Colors.blue),
+  titleTextStyle: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+  systemOverlayStyle: const SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.light, statusBarBrightness: Brightness.dark),
+),
+
+    // أزرار
+    filledButtonTheme: const FilledButtonThemeData(
+      style: ButtonStyle(textStyle: MaterialStatePropertyAll(btnText)),
+    ),
+    elevatedButtonTheme: const ElevatedButtonThemeData(
+      style: ButtonStyle(textStyle: MaterialStatePropertyAll(btnText)),
+    ),
+    outlinedButtonTheme: const OutlinedButtonThemeData(
+      style: ButtonStyle(textStyle: MaterialStatePropertyAll(btnText)),
+    ),
+    textButtonTheme: const TextButtonThemeData(
+      style: ButtonStyle(textStyle: MaterialStatePropertyAll(btnText)),
+    ),
+
+    // حقول الإدخال
+    inputDecorationTheme: InputDecorationTheme(
+      hintStyle: textTheme.bodyMedium, // Tajawal تلقائيا
+    ),
+
+    // الشيب/الفئات
+    chipTheme: ChipThemeData(
+      labelStyle: textTheme.bodyMedium, // نص الشيب بخط واضح
+    ),
+
+    // شريط التنقل السفلي
+    bottomNavigationBarTheme: BottomNavigationBarThemeData(
+      selectedLabelStyle: textTheme.labelSmall,
+      unselectedLabelStyle: textTheme.labelSmall,
+    ),
+
+    // القوائم المنبثقة والسنackbar
+    popupMenuTheme: PopupMenuThemeData(textStyle: textTheme.bodyMedium),
+    snackBarTheme: SnackBarThemeData(contentTextStyle: const TextStyle(color: Colors.blue)), actionTextColor: Colors.blue), actionTextColor: Colors.green),
+  );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Boxes.init();
+    if (WIPE_ON_START) {
+    await Boxes.catalog.clear();
+    await Boxes.favs.clear();
+    await Boxes.cart.clear();
+  }
+  runApp(MultiProvider(providers: [ChangeNotifierProvider(create: (_) => ProductProvider()..load()),], child: const MyApp()));
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: _buildArabicTheme(),
+      home: HomeScreen(),
+    );
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

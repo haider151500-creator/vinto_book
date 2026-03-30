@@ -1,0 +1,95 @@
+﻿ {
+  TextStyle? tweak(TextStyle? s, {bool bold = false, bool shadow = false}) {
+    if (s == null) return s;
+    return s.copyWith(
+      fontFamily: GoogleFonts.tajawal().fontFamily,
+      letterSpacing: 0,
+      height: 1.25,
+      fontWeight: bold ? FontWeight.w600 : s.fontWeight,
+      shadows: shadow
+          ? const [Shadow(color: Colors.black26, offset: Offset(0, 1), blurRadius: 2)]
+          : s.shadows,
+    );
+  }
+
+  // لا نستخدم apply() إطلاقا لتفادي crash على الويب
+  final t = base;
+  return t.copyWith(
+    // نصوص عامة
+    bodyLarge: tweak(t.bodyLarge),
+    bodyMedium: tweak(t.bodyMedium),
+    bodySmall: tweak(t.bodySmall),
+    // عناوين وأزرار بخط أعرض قليلا وظل خفيف
+    titleLarge: tweak(t.titleLarge, bold: true, shadow: true),
+    titleMedium: tweak(t.titleMedium, bold: true),
+    titleSmall: tweak(t.titleSmall, bold: true),
+    labelLarge: tweak(t.labelLarge, bold: true),
+    labelMedium: tweak(t.labelMedium, bold: true),
+    labelSmall: tweak(t.labelSmall, bold: true),
+    headlineSmall: tweak(t.headlineSmall, bold: true),
+    headlineMedium: tweak(t.headlineMedium, bold: true),
+    headlineLarge: tweak(t.headlineLarge, bold: true),
+  );
+}
+
+ThemeData _buildArabicTheme() {
+  final base = ThemeData();
+  return base.copyWith(
+    appBarTheme: const AppBarTheme(
+      iconTheme: IconThemeData(color: Colors.blue),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      contentTextStyle: TextStyle(color: Colors.blue),
+    ),
+  );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Boxes.init();
+    if (WIPE_ON_START) {
+    await Boxes.catalog.clear();
+    await Boxes.favs.clear();
+    await Boxes.cart.clear();
+  }
+  runApp(MultiProvider(providers: [ChangeNotifierProvider(create: (_) => ProductProvider()..load()),], child: const MyApp()));
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(theme: ThemeData(appBarTheme: const AppBarTheme(iconTheme: IconThemeData(color: Colors.blue)), snackBarTheme: const SnackBarThemeData(contentTextStyle: TextStyle(color: Colors.blue))), debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      
+      home: HomeScreen(),
+    );
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

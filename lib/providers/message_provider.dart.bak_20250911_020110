@@ -1,0 +1,269 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+
+const String kAdminId = '6bcbffc6-d5f5-4a10-8e9a-534b8703eecf';
+final _supa = Supabase.instance.client;
+
+class ChatMessage {
+  final String id;
+  final String threadId;
+  final String senderId;
+  final String? body;
+  final String? attachmentUrl;
+  final DateTime createdAt;
+
+  ChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.senderId,
+    required this.body,
+    required this.attachmentUrl,
+    required this.createdAt,
+  });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: m['id'] as String,
+      threadId: m['thread_id'] as String,
+      senderId: m['sender_id'] as String,
+      body: m['body'] as String?,
+      attachmentUrl: m['attachment_url'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String),
+    );
+  }
+}
+
+class ThreadSummary {
+  final String threadId;
+  final int unreadCount;
+  final String? lastText;
+  final DateTime? lastAt;
+
+  ThreadSummary({
+    required this.threadId,
+    required this.unreadCount,
+    this.lastText,
+    this.lastAt,
+  });
+}
+
+class MessageProvider with ChangeNotifier {
+  final List<ThreadSummary> _threads = [];
+  final List<ChatMessage> _messages = [];
+  String? _activeThreadId;
+
+  // ====== Getters expected by UI ======
+  List<ThreadSummary> get threads => _threads;
+  List<ChatMessage> get messages => _messages;
+  String? get activeThreadId => _activeThreadId;
+  String get currentUserId => _supa.auth.currentUser!.id;
+
+  // توافق مع شيفرات موجودة
+  List<dynamic> get adminUnreadByUser => const [];
+  int get userPendingUnread => 0;
+
+  bool get isLoggedIn => _supa.auth.currentUser != null;
+  String? get currentUserIdOrNull => _supa.auth.currentUser?.id;
+
+  // ====== Auth helpers (Email/Password) ======
+  Future<void> signUpWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    await _supa.auth.signUp(email: email, password: password);
+  }
+
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    await _supa.auth.signInWithPassword(email: email, password: password);
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    await _supa.auth.signOut();
+    _threads.clear();
+    _messages.clear();
+    _activeThreadId = null;
+    notifyListeners();
+  }
+
+  void listenAuthChanges(void Function(AuthChangeEvent) onChange) {
+    _supa.auth.onAuthStateChange.listen((data) {
+      onChange(data.event);
+    });
+  }
+
+  // ====== Threads ======
+  Future<void> loadThreads() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) return;
+
+    final rows = await _supa
+        .from('threads')
+        .select('id, created_at')
+        .eq('user_id', uid)
+        .order('created_at', ascending: false);
+
+    _threads
+      ..clear()
+      ..addAll((rows as List).map((e) {
+        final m = e as Map<String, dynamic>;
+        return ThreadSummary(
+          threadId: m['id'] as String,
+          unreadCount: 0,
+          lastText: null,
+          lastAt: m['created_at'] != null
+              ? DateTime.tryParse(m['created_at'] as String)
+              : null,
+        );
+      }));
+
+    notifyListeners();
+  }
+
+  Future<void> openThread(String threadId) async {
+    _activeThreadId = threadId;
+    await loadMessages(threadId);
+    await watchMessages(threadId);
+  }
+
+  Future<void> sendText(String text, {String? threadId}) async {
+    await sendMessage(text, threadId: threadId);
+  }
+
+  /// توافق مع الكود القديم الذي يطلب إنشاء/إرجاع خيط مع الأدمن.
+  Future<String> createOrGetThreadWithAdmin() async {
+    return _createUserThreadIfNeeded();
+  }
+
+  Future<void> startChatWithAdmin() async {
+    if (_supa.auth.currentUser == null) {
+      throw StateError('الرجاء تسجيل الدخول أولًا.');
+    }
+    final threadId = await _createUserThreadIfNeeded();
+    await openThread(threadId);
+  }
+
+  // ====== Messages ======
+  Future<void> loadMessages(String threadId) async {
+    final rows = await _supa
+        .from('messages')
+        .select('id, thread_id, sender_id, body, attachment_url, created_at')
+        .eq('thread_id', threadId)
+        .order('created_at', ascending: true);
+
+    _messages
+      ..clear()
+      ..addAll((rows as List)
+          .map((e) => ChatMessage.fromMap(e as Map<String, dynamic>)));
+    notifyListeners();
+  }
+
+  Future<void> watchMessages(String threadId) async {
+    // لتفادي مشاكل الإصدارات، أوقفنا الاشتراك الحي مؤقتًا.
+    // يمكنك لاحقًا تفعيل Realtime عبر RealtimeChannel.
+  }
+
+  Future<void> sendMessage(String text, {String? threadId}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw StateError('يجب تسجيل الدخول قبل إرسال الرسائل.');
+
+    final tid = threadId ?? await _createUserThreadIfNeeded();
+
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': uid,
+      'body': text,
+    });
+
+    await loadMessages(tid);
+  }
+
+  /// إرسال طلب السلة — يدعم أسماء باراميترات قديمة وحديثة
+  Future<void> sendCartOrder({
+    dynamic userName,
+    dynamic userPhone,
+    dynamic userAddress,
+    dynamic cartItems,
+    dynamic totalPrice, // الاسم الحديث
+    dynamic total, // الاسم القديم القادم من cart_screen.dart
+    dynamic notes,
+    Map<String, dynamic>? extra,
+    String? threadId,
+  }) async {
+    final List<String> parts = [];
+
+    if (userName != null) parts.add('الاسم=$userName');
+    if (userPhone != null) parts.add('الهاتف=$userPhone');
+    if (userAddress != null) parts.add('العنوان=$userAddress');
+    if (cartItems != null) parts.add('العناصر=$cartItems');
+
+    final effectiveTotal = totalPrice ?? total;
+    if (effectiveTotal != null) parts.add('الإجمالي=$effectiveTotal');
+
+    if (notes != null) parts.add('ملاحظة=$notes');
+
+    if (extra != null) {
+      for (final kv in extra.entries) {
+        if (kv.value != null) parts.add('${kv.key}=${kv.value}');
+      }
+    }
+
+    final text =
+        parts.isEmpty ? 'طلب جديد من السلة' : 'طلب جديد: ${parts.join(' | ')}';
+
+    await sendMessage(text, threadId: threadId);
+  }
+
+  // ====== Helpers ======
+  Future<String> _createUserThreadIfNeeded() async {
+  final uid = _supa.auth.currentUser?.id;
+  if (uid == null) {
+    throw StateError('يجب تسجيل الدخول قبل إنشاء المحادثة.');
+  }
+
+  // هل يوجد خيط سابق لهذا المستخدم (مع نفس الأدمن)
+  final existing = await _supa
+      .from('threads')
+      .select('id')
+      .eq('user_id', uid)
+      .eq('admin_id', kAdminId) // مهم لو يوجد أكثر من أدمن
+      .limit(1);
+
+  if (existing is List && existing.isNotEmpty) {
+    final m = existing.first as Map<String, dynamic>;
+    final id = m['id'] as String?;
+    if (id != null) return id;
+  }
+
+  // لا يوجد -> أنشئ واحدا مع admin_id
+  final inserted = await _supa
+      .from('threads')
+      .insert({'user_id': uid, 'admin_id': kAdminId})
+      .select('id')
+      .single();
+
+  final newId = (inserted as Map<String, dynamic>)['id'] as String?;
+  if (newId == null) {
+    throw StateError('تعذر إنشاء المحادثة (id=null).');
+  }
+  return newId;
+}
+
+  // ====== Compatibility stubs ======
+  void initRealtime(dynamic user) {
+    // متروك فارغًا للتوافق مع الكود الموجود في root_shell.dart
+  }
+
+  RealtimeChannel? _channel;
+
+  @override
+  void dispose() {
+    _channel?.unsubscribe();
+    super.dispose();
+  }
+}

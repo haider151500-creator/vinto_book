@@ -1,0 +1,19 @@
+﻿import 'package:hive/hive.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+class Boxes {
+  static late Box auth;
+  static late Box cart;
+  static late Box favs;
+  static late Box catalog;
+
+  static Future<void> init() async {
+    await Hive.initFlutter();               // مهم على الويب/الأندرويد
+    auth = await Hive.openBox('auth');
+    cart = await Hive.openBox('cart');
+    favs = await Hive.openBox('favs');
+    catalog = await Hive.openBox('catalog');
+  }
+}
+
+

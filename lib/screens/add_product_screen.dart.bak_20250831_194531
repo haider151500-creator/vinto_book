@@ -1,0 +1,250 @@
+﻿// lib/screens/add_product_screen.dart
+import 'dart:math';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// عدّل لو احتجت:
+const String kBucket = 'products'; // اسم البكت
+const String kProjectRef = 'snzwcwiekyhssfqweqqf'; // مشروعك (من رابط Supabase)
+const String kPublicBase =
+    'https://$kProjectRef.supabase.co/storage/v1/object/public/$kBucket/';
+
+class AddProductScreen extends StatefulWidget {
+  const AddProductScreen({super.key});
+
+  @override
+  State<AddProductScreen> createState() => _AddProductScreenState();
+}
+
+class _AddProductScreenState extends State<AddProductScreen> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _price = TextEditingController();
+  final _desc = TextEditingController();
+  final _category = TextEditingController();
+
+  final _picker = ImagePicker();
+  final _picked = <XFile>[];
+  bool _busy = false;
+
+  SupabaseClient get _sb => Supabase.instance.client;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _price.dispose();
+    _desc.dispose();
+    _category.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImages() async {
+    try {
+      final many = await _picker.pickMultiImage(imageQuality: 90);
+      if (many.isNotEmpty) {
+        setState(() {
+          _picked
+            ..clear()
+            ..addAll(many.take(10)); // بحد أقصى 10 صور
+        });
+      } else {
+        // بديل التقط صورة واحدة (اختياري)
+        final one = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
+        if (one != null) {
+          setState(() {
+            _picked
+              ..clear()
+              ..add(one);
+          });
+        }
+      }
+    } catch (e) {
+      _snack('تعذّر اختيار الصور: $e');
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    if (_picked.isEmpty) {
+      _snack('اختر صورة واحدة على الأقل');
+      return;
+    }
+    setState(() => _busy = true);
+
+    try {
+      // ارفع كل الصور -> رجّع المسارات + الروابط العامة
+      final upload = await _uploadAll(_picked);
+      final paths = upload.paths; // مثل: uploads/xxx.jpg
+      final urls = upload.publicUrls; // روابط عامة (للاستخدام في image_url)
+
+      // أدخل المنتج في الجدول
+      final priceNum = num.tryParse(_price.text.trim()) ?? 0;
+      final insert = await _sb.from('products').insert({
+        'name': _name.text.trim(),
+        'price': priceNum,
+        'description': _desc.text.trim(),
+        'category': _category.text.trim(),
+        'image_url': urls.first, // أول صورة كرابط رئيسي
+        'images': paths,         // مصفوفة المسارات (سيحوّلها الـUI لعناوين عامة)
+      }).select<Map<String, dynamic>>().maybeSingle();
+
+      if (insert == null) {
+        throw 'لم يتم إنشاء السجل';
+      }
+
+      _snack('تم إضافة المنتج بنجاح');
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      _snack('فشل الحفظ: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// يرفع كل الصور إلى البكت `products/uploads/<random>.<ext>`
+  /// ويرجع المسارات + الروابط العامة.
+  Future<_UploadResult> _uploadAll(List<XFile> files) async {
+    final rand = Random();
+    final folder = 'uploads';
+    final paths = <String>[];
+    final urls = <String>[];
+
+    for (var i = 0; i < files.length; i++) {
+      final f = files[i];
+      final ext = _extOf(f.name);
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final random = rand.nextInt(1 << 32);
+      final path = '$folder/${stamp}_${random}_$i$ext';
+
+      // اقرأ بايتات الملف وارفعها (uploadBinary يعمل على الموبايل والويب)
+      final bytes = await f.readAsBytes();
+      await _sb.storage.from(kBucket).uploadBinary(
+            path,
+            bytes,
+            fileOptions: const FileOptions(upsert: false),
+          );
+
+      // خزّن المسار + الرابط العام
+      paths.add(path);
+      urls.add('$kPublicBase$path');
+    }
+
+    return _UploadResult(paths: paths, publicUrls: urls);
+  }
+
+  String _extOf(String name) {
+    final dot = name.lastIndexOf('.');
+    if (dot == -1) return '.jpg';
+    final e = name.substring(dot);
+    // تأمين امتدادات شائعة
+    if (RegExp(r'^\.(jpe?g|png|webp|gif|bmp)$', caseSensitive: false).hasMatch(e)) {
+      return e;
+    }
+    return '.jpg';
+  }
+
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('إضافة منتج')),
+      body: AbsorbPointer(
+        absorbing: _busy,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'اسم المنتج'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _price,
+                  decoration: const InputDecoration(labelText: 'السعر'),
+                  keyboardType: TextInputType.number,
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _category,
+                  decoration: const InputDecoration(labelText: 'التصنيف (اختياري)'),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _desc,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'الوصف (اختياري)'),
+                ),
+                const SizedBox(height: 16),
+
+                // زر اختيار الصور + معاينة
+                Row(
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _pickImages,
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('اختر الصور'),
+                    ),
+                    const SizedBox(width: 12),
+                    if (_picked.isNotEmpty)
+                      Text('تم اختيار ${_picked.length} صورة'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_picked.isNotEmpty)
+                  SizedBox(
+                    height: 90,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _picked.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) => ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          // للمعاينة السريعة على الويب؛ على الموبايل: استخدم XFile.path
+                          kIsWeb ? _picked[i].path : _picked[i].path,
+                          width: 90,
+                          height: 90,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _save,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.save),
+                  label: const Text('حفظ'),
+                ),
+                const SizedBox(height: 8),
+                if (_busy)
+                  Text('يرجى الانتظار... يتم رفع الصور', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UploadResult {
+  final List<String> paths;
+  final List<String> publicUrls;
+  const _UploadResult({required this.paths, required this.publicUrls});
+}

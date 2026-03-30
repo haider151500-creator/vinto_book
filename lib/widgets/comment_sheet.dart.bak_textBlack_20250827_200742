@@ -1,0 +1,109 @@
+﻿import 'package:flutter/material.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+class CommentBar extends StatelessWidget {
+  final String productId;
+  const CommentBar({super.key, required this.productId});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(
+          width: double.infinity,
+          height: 44,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.comment),
+            label: const Text('أضف تعليق', style: TextStyle(color: Colors.blue)),
+            onPressed: () => CommentSheet.show(context, productId),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CommentSheet {
+  static const _boxName = 'comments';
+
+  static Future<Box<List>> _open() async {
+    if (!Hive.isBoxOpen(_boxName)) {
+      await Hive.openBox<List>(_boxName);
+    }
+    return Hive.box<List>(_boxName);
+  }
+
+  static Future<void> show(BuildContext context, String productId) async {
+    final box = await _open();
+    final controller = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.6,
+            child: Column(
+              children: [
+                const SizedBox(height: 12),
+                const Text('التعليقات', style: TextStyle(fontWeight: FontWeight.w700)),
+                const Divider(),
+                Expanded(
+                  child: ValueListenableBuilder(
+                    valueListenable: box.listenable(),
+                    builder: (_, __, ___) {
+                      final list = List<String>.from(box.get(productId, defaultValue: const <String>[]) ?? const <String>[]);
+                      if (list.isEmpty) {
+                        return const Center(child: Text('لا توجد تعليقات بعد.'));
+                      }
+                      return ListView.separated(
+                        itemCount: list.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) => ListTile(
+                          leading: const Icon(Icons.person),
+                          title: Text(list[i]),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: controller,
+                          decoration: const InputDecoration(
+                            hintText: 'أكتب تعليقك...',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () async {
+                          final text = controller.text.trim();
+                          if (text.isEmpty) return;
+                          final current = List<String>.from(box.get(productId, defaultValue: const <String>[]) ?? const <String>[]);
+                          current.add(text);
+                          await box.put(productId, current);
+                          controller.clear();
+                        },
+                        child: const Text('إرسال'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

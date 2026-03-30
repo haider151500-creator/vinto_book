@@ -1,0 +1,71 @@
+﻿import 'screens/home_screen.dart';
+import 'providers/product_provider.dart';
+import 'services/db/hive_boxes.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
+ ThemeData _buildArabicTheme() {
+  final base = ThemeData();
+  return base.copyWith(
+    appBarTheme: const AppBarTheme(
+      iconTheme: IconThemeData(color: Colors.blue),  // أيقونات الأعلى بالأزرق
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      contentTextStyle: TextStyle(color: Colors.blue), // نص الإشعار بالأزرق
+    ),
+  );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Boxes.init();
+    if (WIPE_ON_START) {
+    await Boxes.catalog.clear();
+    await Boxes.favs.clear();
+    await Boxes.cart.clear();
+  }
+  runApp(MultiProvider(providers: [ChangeNotifierProvider(create: (_) => ProductProvider()..load()),], child: const MyApp()));
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(theme: _buildArabicTheme(), debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      
+      home: HomeScreen(),
+    );
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

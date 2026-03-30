@@ -1,0 +1,134 @@
+﻿// lib/screens/product_details.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:flutter_rating_bar/flutter_rating_bar.dart';
+
+import '../models/product.dart' as legacy;               // نموذج البطاقة القديمة
+import '../providers/product_provider.dart' as supa;     // بيانات Supabase
+import '../services/db/hive_boxes.dart';                 // لفحص وضع الأدمن
+import 'edit_product_screen.dart';                       // شاشة التعديل
+
+class ProductDetails extends StatelessWidget {
+  final legacy.Product product;
+  const ProductDetails({super.key, required this.product});
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdmin = (Boxes.auth.get('is_admin') == true);
+
+    final images = (product.images?.isNotEmpty == true)
+        ? product.images!
+        : (product.cover?.isNotEmpty == true ? [product.cover!] : <String>[]);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(product.title),
+        actions: [
+          if (isAdmin)
+            IconButton(
+              tooltip: 'تعديل',
+              icon: const Icon(Icons.edit),
+              onPressed: () async {
+                // ✅ نحاول إيجاد نسخة Supabase من نفس المنتج بالـ id
+                final prov = context.read<supa.ProductProvider>();
+                final supaMatch = prov.items.where(
+                  (sp) => sp.id.toString() == product.id.toString(),
+                );
+                if (supaMatch.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تعذّر إيجاد المنتج في Supabase')),
+                  );
+                  return;
+                }
+                final sp = supaMatch.first;
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => EditProductScreen(product: sp),
+                  ),
+                );
+                // بعد الرجوع نضمن التحديث (بالإضافة إلى Realtime)
+                if (!prov.loading) prov.load();
+              },
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // صور المنتج (كاروسيل بسيط)
+          if (images.isNotEmpty)
+            SizedBox(
+              height: 220,
+              child: PageView.builder(
+                itemCount: images.length,
+                controller: PageController(viewportFraction: 0.9),
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(
+                      images[i],
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: Colors.grey.shade200,
+                        child: const Center(child: Icon(Icons.broken_image)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            Container(
+              height: 180,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade200,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.image, size: 48),
+            ),
+          const SizedBox(height: 16),
+
+          // العنوان والسعر
+          Text(product.title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                'IQD ${product.price.toStringAsFixed(0)}',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              // النجوم (عرض فقط)
+              RatingBarIndicator(
+                rating: (product.rating ?? 0).toDouble(),
+                itemBuilder: (context, _) => const Icon(Icons.star, color: Colors.amber),
+                itemSize: 20,
+              ),
+              const SizedBox(width: 6),
+              Text((product.rating ?? 0).toStringAsFixed(1)),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // الفئة
+          Row(
+            children: [
+              const Icon(Icons.category, size: 18),
+              const SizedBox(width: 6),
+              Text(product.category ?? 'أخرى'),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // الوصف
+          Text(product.description ?? '',
+              style: const TextStyle(height: 1.4)),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,135 @@
+// lib/screens/messages_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'package:flutter_app/providers/message_provider.dart';
+import 'package:flutter_app/widgets/email_auth_dialog.dart'; // دايلوج الدخول
+import 'package:flutter_app/screens/chat_thread.dart';       
+import 'chat_thread.dart';
+// شاشة المحادثة
+
+class MessagesScreen extends StatefulWidget {
+  const MessagesScreen({super.key});
+
+  @override
+  State<MessagesScreen> createState() => _MessagesScreenState();
+}
+
+class _MessagesScreenState extends State<MessagesScreen> {
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // تحميل قائمة المحادثات عند فتح الشاشة
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final prov = context.read<MessageProvider>();
+      setState(() => _loading = true);
+      try {
+        await prov.loadThreads();
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+    });
+  }
+
+  Future<void> _refresh() async {
+    final prov = context.read<MessageProvider>();
+    await prov.loadThreads();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prov = context.watch<MessageProvider>();
+    final threads = prov.threads;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('الرسائل'),
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          icon: const Icon(Icons.support_agent),
+          label: const Text('مراسلة الأدمن'),
+          onPressed: () async {
+            // 1) لو مش داخل، افتح دايلوج البريد/كلمة المرور
+            final supa = Supabase.instance.client;
+            if (supa.auth.currentUser == null) {
+              final ok = await showEmailAuthDialog(context);
+              if (!ok) return; // المستخدم أغلق أو فشل الدخول
+            }
+
+            // 2) بعد الدخول: أنشئ/ارجع خيط المستخدم وافتحه
+            final prov = context.read<MessageProvider>();
+            final threadId = await prov.createOrGetThreadWithAdmin();
+            await prov.openThread(threadId);
+
+            // 3) انتقل لشاشة المحادثة
+            if (context.mounted) {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => ChatThreadScreen(threadId: threadId)),
+              );
+            }
+          },
+        ),
+        body: RefreshIndicator(
+          onRefresh: _refresh,
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : threads.isEmpty
+                  ? ListView(
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(child: Text('لا توجد محادثات بعد. ابدأ بمراسلة الأدمن.')),
+                      ],
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: threads.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (ctx, i) {
+                        final t = threads[i];
+                        final subtitle = t.lastText ??
+                            (t.lastAt != null
+                                ? 'آخر نشاط: ${t.lastAt}'
+                                : 'خيط بدون رسائل بعد');
+                        return ListTile(
+                          leading: const CircleAvatar(child: Icon(Icons.chat_bubble_outline)),
+                          title: Text('خيط ${t.threadId.substring(0, t.threadId.length.clamp(0, 8))}…'),
+                          subtitle: Text(subtitle.toString()),
+                          trailing: t.unreadCount > 0
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).colorScheme.primary,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    '${t.unreadCount}',
+                                    style: TextStyle(
+                                      color: Theme.of(context).colorScheme.onPrimary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          onTap: () async {
+                            await prov.openThread(t.threadId);
+                            if (context.mounted) {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ChatThreadScreen(threadId: t.threadId),
+                                ),
+                              );
+                            }
+                          },
+                        );
+                      },
+                    ),
+        ),
+      ),
+    );
+  }
+}

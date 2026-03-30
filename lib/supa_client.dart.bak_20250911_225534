@@ -1,0 +1,19 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class Supa {
+  static Future<void> init() async {
+    // ط¸â€ڑط¸ظ¹ط¸â€¦ ط·آ«ط·آ§ط·آ¨ط·ع¾ط·آ© ط¸â€‍ط¸â€‍ط·ع¾ط·آ·ط¸ث†ط¸ظ¹ط·آ± (ط·آ§ط·آ³ط·ع¾ط·آ¨ط·آ¯ط¸â€‍ط¸â€،ط·آ§ ط·آ¹ط¸â€ ط·آ¯ ط·آ§ط¸â€‍ط·آ¥ط¸â€ ط·ع¾ط·آ§ط·آ¬ ط·آ¨ط¸â‚¬ --dart-define)
+    const String url = String.fromEnvironment('SUPABASE_URL');
+    const String anon = String.fromEnvironment('SUPABASE_ANON_KEY');
+
+    await Supabase.initialize(
+      url: url,
+      anonKey: anon,
+      authOptions: FlutterAuthClientOptions(
+        autoRefreshToken: true,
+      ),
+    );
+  }
+
+  static SupabaseClient get client => Supabase.instance.client;
+}

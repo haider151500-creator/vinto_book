@@ -1,0 +1,222 @@
+// ignore_for_file: unnecessary_null_comparison
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+final _supa = Supabase.instance.client;
+
+/// نموذج رسالة
+class ChatMessage {
+  final String id;
+  final String threadId;
+  final String senderId;
+  final String? body;
+  final String? attachmentUrl;
+  final DateTime createdAt;
+
+  ChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.senderId,
+    required this.body,
+    required this.attachmentUrl,
+    required this.createdAt,
+  });
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: m['id'] as String,
+      threadId: m['thread_id'] as String,
+      senderId: m['sender_id'] as String,
+      body: m['body'] as String?,
+      attachmentUrl: m['attachment_url'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String),
+    );
+  }
+}
+
+/// ملخص محادثة لعرضها في شاشة الرسائل
+class ThreadSummary {
+  final String threadId;
+  final int unreadCount;
+  final String? lastText;
+  final DateTime? lastAt;
+
+  ThreadSummary({
+    required this.threadId,
+    required this.unreadCount,
+    required this.lastText,
+    required this.lastAt,
+  });
+}
+
+class MessageProvider with ChangeNotifier {
+  // حالة عامة
+  List<ThreadSummary> _threads = [];
+  List<ChatMessage> _messages = [];
+  String? _activeThreadId;
+
+  RealtimeChannel? _channel;
+
+  List<ThreadSummary> get threads => _threads;
+  List<ChatMessage> get messages => _messages;
+  String? get activeThreadId => _activeThreadId;
+
+  String get currentUserId => _supa.auth.currentUser!.id;
+
+  /// اجلب أو أنشئ محادثة بين المستخدم الحالي والأدمن
+  Future<String> createOrGetThreadWithAdmin() async {
+    final adminId = await _fetchAnyAdminId();
+    if (adminId == null) {
+      throw Exception('لا يوجد حساب Admin في profiles.role!');
+    }
+    final tid = await _createOrGetThread(currentUserId, adminId);
+    return tid;
+  }
+
+  /// اجلب قائمة المحادثات مع العدادات
+  Future<void> loadThreads() async {
+    final uid = currentUserId;
+
+    // 1) احصل على كل thread_id التي يشارك فيها المستخدم
+    final tpResp = await _supa
+        .from('thread_participants')
+        .select('thread_id')
+        .eq('user_id', uid);
+
+    final threadIds = (tpResp as List)
+        .map<String>((e) => e['thread_id'] as String)
+        .toList();
+
+    // 2) عداد غير المقروء من الـ View inbox_unread
+    final unreadResp = await _supa
+        .from('inbox_unread')
+        .select('thread_id, unread_count')
+        .eq('user_id', uid);
+
+    final Map<String, int> unreadMap = {
+      for (final r in (unreadResp as List))
+        r['thread_id'] as String: (r['unread_count'] ?? 0) as int
+    };
+
+    // 3) آخر رسالة لكل ثريد (طلب منفصل لكل ثريد - بسيط وواضح)
+    final List<ThreadSummary> list = [];
+    for (final tid in threadIds) {
+      final lastResp = await _supa
+          .from('messages')
+          .select('id, thread_id, sender_id, body, attachment_url, created_at')
+          .eq('thread_id', tid)
+          .order('created_at', ascending: false)
+          .limit(1);
+
+      String? lastText;
+      DateTime? lastAt;
+      if ((lastResp as List).isNotEmpty) {
+        final m = lastResp.first as Map<String, dynamic>;
+        lastText = (m['body'] as String?) ?? (m['attachment_url'] as String?);
+        lastAt = DateTime.tryParse(m['created_at'] as String);
+      }
+      list.add(ThreadSummary(
+        threadId: tid,
+        unreadCount: unreadMap[tid] ?? 0,
+        lastText: lastText,
+        lastAt: lastAt,
+      ));
+    }
+
+    // رتب بحسب أحدث رسالة
+    list.sort((a, b) {
+      final aa = a.lastAt?.millisecondsSinceEpoch ?? 0;
+      final bb = b.lastAt?.millisecondsSinceEpoch ?? 0;
+      return bb.compareTo(aa);
+    });
+
+    _threads = list;
+    notifyListeners();
+  }
+
+  /// تحميل رسائل ثريد معيّن والاشتراك في Realtime
+  Future<void> openThread(String threadId) async {
+    _activeThreadId = threadId;
+
+    // 1) تحميل رسائل حالية
+    final resp = await _supa
+        .from('messages')
+        .select('id, thread_id, sender_id, body, attachment_url, created_at')
+        .eq('thread_id', threadId)
+        .order('created_at');
+
+    _messages = (resp as List)
+        .map((e) => ChatMessage.fromMap(e as Map<String, dynamic>))
+        .toList();
+
+    notifyListeners();
+
+    // 2) علامة قراءة
+    await _supa.rpc('mark_thread_read', params: {'_thread': threadId});
+
+    // 3) الاشتراك Realtime
+    _channel?.unsubscribe();
+    _channel = _supa
+        .channel('room:messages:$threadId')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'messages',
+        filter: PostgresChangeFilter.equals('thread_id', threadId),
+        callback: (payload) {
+          final r = payload.newRecord;
+          if (r != null) {
+            _messages.add(ChatMessage.fromMap(r));
+            notifyListeners();
+          }
+        },
+      )
+      ..subscribe();
+  }
+
+  /// إرسال نص
+  Future<void> sendText(String text) async {
+    final tid = _activeThreadId;
+    if (tid == null) return;
+    if (text.trim().isEmpty) return;
+
+    await _supa.from('messages').insert({
+      'thread_id': tid,
+      'sender_id': currentUserId,
+      'body': text.trim(),
+    });
+
+    // سيتم إضافة الرسالة عبر Realtime، ومع ذلك نضع تحديثًا سريعًا احتياطيًا:
+    // (يمكنك إزالة السطرين التاليين لو حبيت الاعتماد على Realtime فقط)
+    // await openThread(tid);
+  }
+
+  /// إغلاق القناة عند التخلص من المزود
+  @override
+  void dispose() {
+    _channel?.unsubscribe();
+    super.dispose();
+  }
+
+  // ----------------- أدوات داخلية -----------------
+
+  Future<String?> _fetchAnyAdminId() async {
+    final r = await _supa
+        .from('profiles')
+        .select('id')
+        .eq('role', 'admin')
+        .limit(1);
+
+    if ((r as List).isEmpty) return null;
+    return r.first['id'] as String;
+  }
+
+  Future<String> _createOrGetThread(String userId, String adminId) async {
+    final res = await _supa.rpc('create_or_get_thread', params: {
+      '_user': userId,
+      '_admin': adminId,
+    });
+    return res as String;
+  }
+}

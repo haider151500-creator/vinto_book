@@ -1,0 +1,300 @@
+﻿import "package:flutter/foundation.dart";
+import "package:flutter/material.dart";
+import "package:google_fonts/google_fonts.dart";
+import "package:hive_flutter/hive_flutter.dart";
+
+import "../widgets/app_background.dart";
+import "../widgets/bottom_nav.dart";
+import "../widgets/product_card.dart";
+import "../widgets/cart_badge_icon.dart";
+
+import "../models/product.dart";
+import "../services/api/products_api.dart";
+import "../services/utils/strings.dart";
+import "../services/db/hive_boxes.dart";
+import "../services/utils/categories.dart";
+
+import "auth/login_screen.dart";
+import "cart_screen.dart";
+import "search_screen.dart";
+import "add_product_screen.dart";
+
+import 'package:flutter_app/widgets/admin_product_card.dart';
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  void _showAbout() {
+    showDialog(
+      context: context,
+      builder: (_) => const AlertDialog(
+        title: Text("حول التطبيق", style: const TextStyle(color: Colors.black, fontSize: 15, fontWeight: FontWeight.w600)),
+        content: Text("المطور: حيدر الزبيدي\nالهاتف: 07813824203"),
+      ),
+    );
+  }
+  // Box.listenable() واحد نستخدمه للـ add/removeListener
+  late final Box _catalogBox = Boxes.catalog;
+  late final ValueListenable _catalogListenable = _catalogBox.listenable();
+
+  // كاش API + حالة التحميل
+  List<Product> _api = [];
+  bool _apiLoading = true;
+
+  String _selectedCategory = "الكل";
+  List<String> _lastCategories = Categories.all;
+
+  static const String _adminPin = "2468";
+  late final VoidCallback _catalogListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApiOnce();
+    // أي تعديل في كاتالوج Hive (إضافة/حذف محلي) يعيد البناء فورا
+    _catalogListener = () => setState(() {});
+    _catalogListenable.addListener(_catalogListener);
+  }
+
+  @override
+  void dispose() {
+    _catalogListenable.removeListener(_catalogListener);
+    super.dispose();
+  }
+
+  Future<void> _loadApiOnce() async {
+    final api = await ProductsApi.fetch();
+    if (!mounted) return;
+    setState(() {
+      _api = api;
+      _apiLoading = false;
+    });
+  }
+
+  List<Product> _locals() {
+    final list = <Product>[];
+    for (final v in Boxes.catalog.values) {
+      if (v is Map) {
+        try {
+          list.add(Product.fromJson(Map<String, dynamic>.from(v)));
+        } catch (_) {}
+      }
+    }
+    int _asInt(String s) => int.tryParse(s) ?? 0;
+    list.sort((a, b) => _asInt(b.id).compareTo(_asInt(a.id))); // الأحدث أولا
+    return list;
+  }
+
+  List<Product> _merged() {
+    final locals = _locals();
+    final localIds = locals.map((p) => p.id).toSet();
+    final rest = _api.where((p) => !localIds.contains(p.id)).toList();
+    return [...locals, ...rest];
+  }
+
+  List<String> _collectCategories(List<Product> items) {
+    final set = <String>{"الكل"};
+    for (final p in items) {
+      final c = (p.category.isEmpty ? "أخرى" : p.category);
+      set.add(c);
+    }
+    set.addAll(Categories.all);
+    return set.toList();
+  }
+
+  void _logout() {
+    Boxes.auth.delete('token');
+    Boxes.auth.put('is_admin', false);
+    _showAbout();
+  }
+
+  Future<void> _toggleAdmin() async {
+    final isAdmin = (Boxes.auth.get('is_admin') == true);
+    if (isAdmin) {
+      Boxes.auth.put('is_admin', false);
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("تم إيقاف وضع الأدمن")),
+      );
+      return;
+    }
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text("دخول الأدمن", style: GoogleFonts.tajawal(fontWeight: FontWeight.w700)),
+        content: TextField(
+          controller: ctrl,
+          obscureText: true,
+          style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))]),
+          decoration: InputDecoration(
+            labelText: "PIN",
+            labelStyle: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))]),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text("إلغاء", style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))])),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text("دخول", style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))])),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text == _adminPin) {
+      Boxes.auth.put('is_admin', true);
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("تم تفعيل وضع الأدمن")),
+      );
+    } else if (ok == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("PIN غير صحيح")),
+      );
+    }
+  }
+
+  Future<void> _openCategoriesPicker() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.category, color: Colors.blue),
+              title: Text("اختر الفئة", style: GoogleFonts.tajawal(fontWeight: FontWeight.w700)),
+            ),
+            const Divider(height: 1),
+            ..._lastCategories.map((name) => ListTile(
+                  title: Text(name, style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))])),
+                  trailing: name == _selectedCategory ? const Icon(Icons.check, color: Colors.teal) : null,
+                  onTap: () => Navigator.pop(c, name),
+                )),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) setState(() => _selectedCategory = chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAdmin = (Boxes.auth.get('is_admin') == true);
+
+    // دمج المنتجات (المحلية أولا ثم API). أثناء تحميل API نستخدم المحلي فقط
+    final all = _apiLoading ? _locals() : _merged();
+    _lastCategories = _collectCategories(all);
+
+    final items = _selectedCategory == "الكل"
+        ? all
+        : all.where((p) => (p.category.isEmpty ? "أخرى" : p.category) == _selectedCategory).toList();
+
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text('المتجر الالكتروني', style: const TextStyle(color: Colors.black, fontSize: 7.5, fontWeight: FontWeight.w600)),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          actions: [
+            IconButton(
+              onPressed: _openCategoriesPicker,
+              tooltip: "الفئات",
+              icon: const Icon(Icons.category, color: Colors.blue, size: 28),
+            ),
+            IconButton(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen())),
+              icon: const Icon(Icons.search),
+              tooltip: T.of(context, 'search'),
+            ),
+            IconButton(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CartScreen())),
+              icon: const CartBadgeIcon(),
+              tooltip: T.of(context, 'cart'),
+            ),
+            IconButton(
+              onPressed: _toggleAdmin,
+              tooltip: isAdmin ? "إيقاف الأدمن" : "تشغيل الأدمن",
+              icon: const Icon(Icons.admin_panel_settings),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (_) => _logout(),
+              itemBuilder: (c) => [PopupMenuItem(value: 'about', child: const Text("حول"))],
+            ),
+          ],
+        ),
+        bottomNavigationBar: const BottomNav(currentIndex: 0),
+        floatingActionButton: (!kIsWeb && isAdmin)
+            ? FloatingActionButton.extended(
+                onPressed: () async {
+                  // لم نعد بحاجة لإعادة التحميل هنا الـ listener سيعيد البناء تلقائيا
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const AddProductScreen()));
+                },
+                icon: const Icon(Icons.add),
+                label: Text("إضافة منتج", style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))])),
+              )
+            : null,
+        body: (_apiLoading && all.isEmpty)
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Row(
+                      children: [
+                        Text("الفئة: $_selectedCategory",
+                            style: GoogleFonts.tajawal(color: Colors.white, fontWeight: FontWeight.w600)),
+                        const SizedBox(width: 12),
+                        OutlinedButton.icon(
+                          onPressed: _openCategoriesPicker,
+                          icon: const Icon(Icons.category, color: Colors.blue, size: 28),
+                          label: Text("الفئات", style: GoogleFonts.tajawal(fontWeight: FontWeight.w600, shadows: const [Shadow(color: Color(0x55000000), blurRadius: 1, offset: Offset(0,0.8))])),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Center(child: Text("لا نتائج", style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)))
+                        : Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: GridView.builder(
+                              itemCount: items.length,
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisSpacing: 12,
+                                crossAxisSpacing: 12,
+                                childAspectRatio: 0.56,
+                              ),
+                              itemBuilder: (context, i) => AdminProductCard(product: items[i]),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

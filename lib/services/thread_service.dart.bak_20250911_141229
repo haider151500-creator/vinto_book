@@ -1,0 +1,41 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class ThreadService {
+  final SupabaseClient _supa;
+  ThreadService(this._supa);
+
+  Future<String> ensureUserThread() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+
+    // الدالة تعيد TEXT وPostgREST قد يعيدها كـ String مباشرة أو كخريطة {ensure_user_thread_text: "..."}
+    final dynamic res = await _supa.rpc('ensure_user_thread_text').single();
+
+    String tid;
+    if (res is String) {
+      tid = res;
+    } else if (res is Map && res.values.isNotEmpty) {
+      tid = res.values.first.toString();
+    } else {
+      tid = res.toString();
+    }
+
+    final uuidRe = RegExp(r'^[0-9a-fA-F-]{36}$');
+    if (!uuidRe.hasMatch(tid)) {
+      throw Exception('قيمة thread id غير متوقعة من RPC: $tid');
+    }
+    return tid;
+  }
+
+  Future<void> sendMessage({required String threadId, required String text}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await _supa.from('messages').insert({
+      'thread_id': threadId,
+      'sender_id': uid,
+      'content': trimmed,
+    });
+  }
+}

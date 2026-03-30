@@ -1,0 +1,40 @@
+﻿import 'package:supabase_flutter/supabase_flutter.dart';
+
+class ThreadService {
+  final SupabaseClient _supa;
+  static String? _cachedAdminId;
+  ThreadService(this._supa);
+
+  Future<String> _adminId() async {
+    if (_cachedAdminId != null) return _cachedAdminId!;
+    // استخدم RPC لتفادي RLS على profiles
+    final id = await _supa.rpc('get_default_admin').single() as String;
+    _cachedAdminId = id;
+    return id;
+  }
+
+  Future<String> ensureUserThread() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final aid = await _adminId();
+
+    final row = await _supa
+        .from('threads')
+        .upsert({'user_id': uid, 'admin_id': aid}, onConflict: 'user_id,admin_id')
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+
+  Future<void> sendMessage({required String threadId, required String text}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await _supa.from('messages').insert({
+      'thread_id': threadId,
+      'sender_id': uid,
+      'content': trimmed,
+    });
+  }
+}

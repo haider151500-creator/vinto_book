@@ -1,0 +1,48 @@
+﻿import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../services/db/posts_service.dart';
+
+class PostsProvider extends ChangeNotifier {
+  final PostsService _svc = PostsService(Supabase.instance.client);
+
+  bool creating = false;
+  List<Map<String, dynamic>> feed = [];
+
+  Future<void> refreshFeed() async {
+    feed = await _svc.fetchFeed();
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> createPost({
+    String? text,
+    XFile? image,
+    String privacy = 'public',
+    String? musicUrl,
+  }) async {
+    creating = true;
+    notifyListeners();
+    try {
+      final row = await _svc.createPost(
+        text: text,
+        image: image,
+        privacy: privacy,
+        musicUrl: musicUrl,
+      );
+      feed.insert(0, row);
+      return row;
+    } finally {
+      creating = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> createStory({
+    required XFile image,
+    String? musicUrl,
+  }) {
+    return _svc.createStory(image: image, musicUrl: musicUrl);
+  }
+}
+

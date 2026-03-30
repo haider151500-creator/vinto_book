@@ -1,0 +1,219 @@
+﻿import '../providers/product_provider.dart';
+import 'package:provider/provider.dart';
+import "dart:convert";
+import "package:flutter/material.dart";
+import "package:image_picker/image_picker.dart";
+import "../models/product.dart";
+import "../services/db/hive_boxes.dart";
+import "../services/utils/strings.dart";
+import "../services/utils/format.dart";
+import "../services/utils/image_source.dart";
+import "../services/utils/categories.dart";
+
+class AddProductScreen extends StatefulWidget {
+  const AddProductScreen({super.key});
+  @override
+  State<AddProductScreen> createState() => _AddProductScreenState();
+}
+
+class _AddProductScreenState extends State<AddProductScreen> {
+  final _title = TextEditingController();
+  final _price = TextEditingController();
+  final _rating = TextEditingController(text: "4.5");
+  final _desc = TextEditingController();
+  final List<String> _images = [];
+  final _formKey = GlobalKey<FormState>();
+  final _picker = ImagePicker();
+  static const int maxImages = 7;
+
+  String? _category;
+
+  String _mimeFromPath(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".webp")) return "image/webp";
+    return "image/jpeg";
+  }
+
+  Future<void> _pickImages() async {
+    try {
+      final remain = maxImages - _images.length;
+      if (remain <= 0) return;
+      final files = await _picker.pickMultiImage(imageQuality: 85, maxWidth: 2000);
+      if (files.isEmpty) return;
+
+      for (final x in files.take(remain)) {
+        final bytes = await x.readAsBytes();
+        final b64 = base64Encode(bytes);
+        final mime = _mimeFromPath(x.name);
+        _images.add("data:$mime;base64,$b64");
+      }
+      setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Failed to pick images: $e")));
+    }
+  }
+
+  void _removeAt(int i) {
+    _images.removeAt(i);
+    setState(() {});
+  }
+
+  Future<void> _pickCategory() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text("اختر الفئة")),
+            const Divider(),
+            ...Categories.all.where((e) => e != "الكل").map((name) => ListTile(
+              title: Text(name),
+              onTap: () => Navigator.pop(c, name),
+            )),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null) setState(() => _category = chosen);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_images.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("الرجاء اختيار صورة واحدة على الأقل")));
+      return;
+    }
+    if (_category == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("الرجاء اختيار فئة")));
+      return;
+    }
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final p = Product(
+      id: id,
+      title: _title.text.trim(),
+      image: _images.first,
+      images: List<String>.from(_images),
+      price: double.tryParse(_price.text.trim()) ?? 0,
+      rating: double.tryParse(_rating.text.trim()) ?? 0,
+      category: _category ?? "أخرى",
+      description: _desc.text.trim(),
+    );
+    await Boxes.catalog.put(id, p.toJson());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم حفظ المنتج")));
+    Navigator.pop(context, true);
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _price.dispose();
+    _rating.dispose();
+    _desc.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+  floatingActionButton: FloatingActionButton(onPressed: () => _saveProduct(context), child: const Icon(Icons.save)),
+      appBar: AppBar(title: const Text("إضافة منتج")),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _title,
+              decoration: const InputDecoration(labelText: "اسم المنتج"),
+              validator: (v) => (v == null || v.trim().isEmpty) ? "إسم مطلوب" : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _price,
+              decoration: InputDecoration(labelText: T.of(context, "price")),
+              keyboardType: TextInputType.number,
+              validator: (v) => (double.tryParse(v ?? "") == null) ? "سعر غير صالح" : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _rating,
+              decoration: const InputDecoration(labelText: "التقييم (0-5)"),
+              keyboardType: TextInputType.number,
+              validator: (v) {
+                final d = double.tryParse(v ?? "");
+                if (d == null) return "قيمة غير صالحة";
+                if (d < 0 || d > 5) return "بين 0 و 5";
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _desc,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: "تفاصيل / وصف المنتج"),
+            ),
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _pickCategory,
+                  icon: const Icon(Icons.category),
+                  label: Text(_category == null ? "اختر الفئة" : "الفئة: ${_category!}"),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                ElevatedButton.icon(
+                  onPressed: _images.length >= maxImages ? null : _pickImages,
+                  icon: const Icon(Icons.photo_library),
+                  label: Text("اختيار صور (${_images.length}/$maxImages)"),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_images.isNotEmpty)
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _images.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                itemBuilder: (c, i) => Stack(
+                  children: [
+                    Positioned.fill(child: anyImageWidget(_images[i], fit: BoxFit.cover)),
+                    Positioned(
+                      top: 4, right: 4,
+                      child: InkWell(
+                        onTap: () => _removeAt(i),
+                        child: const CircleAvatar(
+                          radius: 12,
+                          backgroundColor: Colors.black54,
+                          child: Icon(Icons.close, size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            const SizedBox(height: 16),
+            FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text("حفظ المنتج")),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+
+
+

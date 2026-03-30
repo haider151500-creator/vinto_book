@@ -1,0 +1,244 @@
+﻿import 'dart:convert';
+import 'package:flutter/material.dart';
+import '../any_image.dart';
+
+class ProductDetails extends StatefulWidget {
+  final dynamic product; // Map أو Model
+  const ProductDetails({super.key, required this.product});
+
+  @override
+  State<ProductDetails> createState() => _ProductDetailsState();
+}
+
+class _ProductDetailsState extends State<ProductDetails> {
+  final PageController _page = PageController();
+  int _current = 0;
+
+  // يحول أي قيمة إلى List<String>
+  List<String> _toListOfStrings(dynamic v) {
+    final out = <String>[];
+    if (v == null) return out;
+
+    if (v is List) {
+      for (final e in v) {
+        if (e == null) continue;
+        if (e is String) {
+          final s = e.trim();
+          if (s.isNotEmpty) out.add(s);
+        } else if (e is Map) {
+          for (final k in ['url','src','path','publicUrl','downloadURL']) {
+            final val = e[k];
+            if (val is String && val.trim().isNotEmpty) out.add(val.trim());
+          }
+        } else {
+          final s = e.toString().trim();
+          if (s.isNotEmpty) out.add(s);
+        }
+      }
+    } else if (v is Map) {
+      // {0: url1, 1: url2, ...}
+      for (final val in v.values) {
+        if (val is String && val.trim().isNotEmpty) out.add(val.trim());
+        else if (val is Map) {
+          for (final k in ['url','src','path','publicUrl','downloadURL']) {
+            final vv = val[k];
+            if (vv is String && vv.trim().isNotEmpty) out.add(vv.trim());
+          }
+        }
+      }
+    } else if (v is String) {
+      final s = v.trim();
+      if (s.isEmpty) return out;
+      if (s.startsWith('[') && s.endsWith(']')) {
+        try {
+          final decoded = jsonDecode(s);
+          out.addAll(_toListOfStrings(decoded));
+        } catch (_) {
+          // تجاهل JSON غير صالح
+        }
+      } else {
+        out.addAll(
+          s.split(RegExp(r'[,\|\;\n\r]+')).map((e) => e.trim()).where((e) => e.isNotEmpty),
+        );
+      }
+    } else {
+      out.add(v.toString());
+    }
+    return out;
+  }
+
+  T? _get<T>(T Function() f) { try { return f(); } catch (_) { return null; } }
+
+  String _name(dynamic p) =>
+    p is Map ? (p['name'] ?? p['title'] ?? '').toString()
+             : (_get(() => (p.name ?? p.title ?? '').toString()) ?? '');
+
+  String _desc(dynamic p) =>
+    p is Map ? (p['description'] ?? p['desc'] ?? '').toString()
+             : (_get(() => (p.description ?? p.desc ?? '').toString()) ?? '');
+
+  String _price(dynamic p) {
+    dynamic v = p is Map ? (p['price'] ?? p['amount'] ?? p['cost'])
+                         : (_get(() => p.price) ?? _get(() => p.amount) ?? _get(() => p.cost));
+    if (v == null) return '';
+    final s = v.toString();
+    return s.isEmpty ? '' : 'IQD ';
+  }
+
+  List<String> _extractImages(dynamic p) {
+    final out = <String>[];
+    void addField(dynamic v) => out.addAll(_toListOfStrings(v));
+
+    if (p is Map) {
+      for (final k in ['images','imageUrls','gallery','imgs','photos','pictures']) {
+        if (p[k] != null) addField(p[k]);
+      }
+      for (var i = 1; i <= 10; i++) {
+        final k = 'img' + i.toString();
+        if (p[k] != null) out.add(p[k].toString());
+      }
+      for (final k in ['image','cover','thumbnail','thumb']) {
+        if (p[k] != null) out.add(p[k].toString());
+      }
+    } else {
+      for (final getter in [
+        () => p.images, () => p.imageUrls, () => p.gallery, () => p.imgs, () => p.photos, () => p.pictures
+      ]) { final v = _get(getter); if (v != null) addField(v); }
+      addField(_get(() => p.img1)); addField(_get(() => p.img2)); addField(_get(() => p.img3)); addField(_get(() => p.img4));
+      addField(_get(() => p.img5)); addField(_get(() => p.img6)); addField(_get(() => p.img7)); addField(_get(() => p.img8));
+      addField(_get(() => p.img9)); addField(_get(() => p.img10));
+      for (final getter in [() => p.image, () => p.cover, () => p.thumbnail, () => p.thumb]) {
+        final v = _get(getter);
+        if (v is String && v.trim().isNotEmpty) out.add(v.trim());
+      }
+    }
+
+    // تنظيف
+    final uniq = <String>{};
+    for (final s in out) { final t = s.trim(); if (t.isNotEmpty) uniq.add(t); }
+    return uniq.toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    final images  = _extractImages(product);
+    final name    = _name(product);
+    final desc    = _desc(product);
+    final price   = _price(product);
+
+    // ارتفاع سلايدر ثابت/مرن يمنع overflow
+    final w = MediaQuery.of(context).size.width;
+    final sliderH = w < 520 ? 320.0 : 420.0;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(name.isEmpty ? 'تفاصيل المنتج' : name)),
+      body: images.isEmpty
+        ? const Center(child: Text('لا توجد صور متاحة'))
+        : SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // === السلايدر ===
+                SizedBox(
+                  height: sliderH,
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      PageView.builder(
+                        controller: _page,
+                        physics: const BouncingScrollPhysics(),
+                        onPageChanged: (i) => setState(() => _current = i),
+                        itemCount: images.length,
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: anyImage(images[i], fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                      if (images.length > 1)
+                        Positioned(
+                          bottom: 10,
+                          left: 0, right: 0,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(images.length, (i) {
+                              final active = i == _current;
+                              return AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                margin: const EdgeInsets.symmetric(horizontal: 3),
+                                width: active ? 10 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(active ? 1 : 0.7),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                // === المصغرات ===
+                if (images.length > 1)
+                  SizedBox(
+                    height: 82,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      scrollDirection: Axis.horizontal,
+                      itemCount: images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final selected = i == _current;
+                        return GestureDetector(
+                          onTap: () => _page.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected ? Theme.of(context).colorScheme.primary : Colors.grey.shade300,
+                                width: selected ? 2 : 1,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: anyImage(images[i], fit: BoxFit.cover, width: 74, height: 62),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                // === التفاصيل ===
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (name.isNotEmpty)
+                        Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                      if (price.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(price, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      ],
+                      if (desc.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(desc, style: const TextStyle(height: 1.4)),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+    );
+  }
+}
+

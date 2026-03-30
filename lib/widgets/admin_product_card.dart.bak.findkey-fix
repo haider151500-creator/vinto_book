@@ -1,0 +1,153 @@
+﻿import "package:flutter/material.dart";
+import "package:hive_flutter/hive_flutter.dart";
+import "package:flutter_app/models/product.dart";
+import "package:flutter_app/services/db/hive_boxes.dart";
+import "package:flutter_app/widgets/product_card.dart";
+
+/// تظهر أزرار (تعديل/حذف) فقط عندما يكون المستخدم أدمن.
+/// المصدر: Boxes.auth.get('is_admin') == true
+class AdminProductCard extends StatelessWidget {
+  final Product product;
+
+  /// إن مررت قيمة هنا ستتجاوز قيمة Hive (للاستخدام الخاص)
+  final bool? showActions;
+
+  const AdminProductCard({
+    super.key,
+    required this.product,
+    this.showActions,
+  });
+
+  dynamic _findKey(Product p) {
+    final box = Boxes.catalog;
+    for (final k in box.keys) {
+      final v = box.get(k);
+      if (v is Map) {
+        try {
+          if ((v["id"] != null && p.id != null && v["id"] == p.id) ||
+              (v["title"] == p.title && v["price"] == p.price)) {
+            return k;
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final key = _findKey(product);
+    if (key == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تعذر إيجاد المنتج")));
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("حذف المنتج"),
+        content: Text('هل تريد حذف "${product.title}"'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("إلغاء")),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text("حذف")),
+        ],
+      ),
+    ) ?? false;
+    if (!ok) return;
+    await Boxes.catalog.delete(key);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم الحذف")));
+  }
+
+  Future<void> _edit(BuildContext context) async {
+    final key = _findKey(product);
+    if (key == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تعذر إيجاد المنتج")));
+      return;
+    }
+    final tTitle = TextEditingController(text: product.title);
+    final tPrice = TextEditingController(text: product.price.toString());
+    final tCat   = TextEditingController(text: product.category);
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("تعديل المنتج"),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: tTitle, decoration: const InputDecoration(labelText: "الاسم")),
+            TextField(controller: tPrice, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: "السعر")),
+            TextField(controller: tCat,   decoration: const InputDecoration(labelText: "الفئة")),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("إلغاء")),
+          TextButton(onPressed: () => Navigator.pop(ctx, true),  child: const Text("حفظ")),
+        ],
+      ),
+    ) ?? false;
+    if (!ok) return;
+
+    final map = {
+      "id": product.id,
+      "title": tTitle.text.trim(),
+      "price": double.tryParse(tPrice.text.trim()) ?? product.price,
+      "category": tCat.text.trim(),
+      "cover": product.cover,
+    };
+    await Boxes.catalog.put(key, map);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم الحفظ")));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // نسمع تغير صندوق auth حتى تتحدث الواجهة فور تبديل وضع الأدمن
+    return ValueListenableBuilder<Box>(
+      valueListenable: Boxes.auth.listenable(),
+      builder: (_, __, ___) {
+        final isAdmin = showActions ?? (Boxes.auth.get('is_admin', defaultValue: false) == true);
+
+        if (!isAdmin) {
+          // مستخدم عادي: بطاقة المنتج فقط بدون أزرار
+          return ProductCard(product: product);
+        }
+
+        // أدمن: نظهر الأزرار فوق البطاقة
+        return Stack(
+          children: [
+            ProductCard(product: product),
+            Positioned(
+              right: 6, top: 6,
+              child: Row(
+                children: [
+                  _ActionCircle(icon: Icons.edit,   tooltip: "تعديل", onTap: () => _edit(context)),
+                  const SizedBox(width: 6),
+                  _ActionCircle(icon: Icons.delete, tooltip: "حذف",   onTap: () => _delete(context)),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ActionCircle extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _ActionCircle({required this.icon, required this.tooltip, required this.onTap, super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black54,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Tooltip(message: tooltip, child: Icon(icon, size: 18, color: Colors.white)),
+        ),
+      ),
+    );
+  }
+}

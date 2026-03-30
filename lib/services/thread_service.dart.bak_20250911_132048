@@ -1,0 +1,61 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class ThreadService {
+  final SupabaseClient _supa;
+  static String? _cachedAdminId;
+  ThreadService(this._supa);
+
+  Future<String> _adminId() async {
+    if (_cachedAdminId != null) return _cachedAdminId!;
+    final id = await _supa.rpc('get_default_admin').single() as String;
+    _cachedAdminId = id;
+    return id;
+  }
+
+  Future<String> ensureUserThread() async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final aid = await _adminId();
+
+    final existing = await _supa
+        .from('threads')
+        .select('id')
+        .eq('user_id', uid)
+        .eq('admin_id', aid)
+        .maybeSingle();
+
+    if (existing != null) return existing['id'] as String;
+
+    try {
+      final inserted = await _supa
+          .from('threads')
+          .insert({'user_id': uid, 'admin_id': aid})
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        final row = await _supa
+            .from('threads')
+            .select('id')
+            .eq('user_id', uid)
+            .eq('admin_id', aid)
+            .single();
+        return row['id'] as String;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> sendMessage({required String threadId, required String text}) async {
+    final uid = _supa.auth.currentUser?.id;
+    if (uid == null) throw Exception('لم يتم تسجيل الدخول.');
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await _supa.from('messages').insert({
+      'thread_id': threadId,
+      'sender_id': uid,
+      'content': trimmed,
+    });
+  }
+}

@@ -1,0 +1,178 @@
+﻿import "dart:typed_data";
+import "package:flutter/material.dart";
+import "package:image_picker/image_picker.dart";
+import "package:provider/provider.dart";
+import "create_post_sheet.dart";
+import "../friends/friend_requests_screen.dart";
+import "../stories/stories_bar.dart";
+import "../../widgets/post_card.dart";
+import "../../services/utils/image_utils.dart";
+import "../../providers/posts_provider.dart";
+
+class PostsScreen extends StatefulWidget {
+  static const routeName = "/posts";
+  const PostsScreen({super.key});
+
+  @override
+  State<PostsScreen> createState() => _PostsScreenState();
+}
+
+class _PostsScreenState extends State<PostsScreen> {
+  String _q = "";
+  final _picker = ImagePicker();
+
+  @override
+  void initState() {
+    super.initState();
+    final prov = context.read<PostsProvider>();
+    prov.reload();
+    prov.loadStories();
+  }
+
+  Future<void> _openComposer() async {
+    await showModalBottomSheet(
+      isScrollControlled: true,
+      context: context,
+      builder: (_) => const CreatePostSheet(),
+    );
+  }
+
+  Future<void> _addStory() async {
+    final f = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 100);
+    if (f == null) return;
+
+    // ط¶ط؛ط· 640أ—640 / ط¬ظˆط¯ط© 80
+    final bytes = await compressSquare640(f);
+
+    String? musicUrl = await showDialog<String>(
+      context: context,
+      builder: (_) {
+        final c = TextEditingController();
+        return AlertDialog(
+          title: const Text('ظ…ظˆط³ظٹظ‚ظ‰ ط§ظ„ظ‚طµط© (ط§ط®طھظٹط§ط±ظٹ)'),
+          content: TextField(controller: c, decoration: const InputDecoration(hintText: 'https://...')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('ط¥ظ„ط؛ط§ط،')),
+            FilledButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('طھظ…')),
+          ],
+        );
+      },
+    );
+    if (musicUrl != null && musicUrl.isEmpty) musicUrl = null;
+
+    await context.read<PostsProvider>().createStoryFromBytes(bytes, musicUrl: musicUrl);
+  }
+
+  void _openFriendRequests() {
+    Navigator.pushNamed(context, FriendRequestsScreen.routeName);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prov = context.watch<PostsProvider>();
+    final posts = prov.posts;
+    final stories = prov.stories;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text("ط§ظ„ظ…ظ†ط´ظˆط±ط§طھ"),
+          actions: [
+            IconButton(
+              tooltip: "ط¨ط­ط« ط§ظ„ظ…ظ†ط´ظˆط±ط§طھ",
+              icon: const Icon(Icons.search),
+              onPressed: () async {
+                final res = await showSearch<String?>(
+                  context: context,
+                  delegate: _PostSearchDelegate(initial: _q),
+                );
+                if (res != null) {
+                  setState(() => _q = res);
+                  await prov.reload(q: _q);
+                }
+              },
+            ),
+            IconButton(
+              tooltip: "ط·ظ„ط¨ط§طھ ط§ظ„طµط¯ط§ظ‚ط©",
+              icon: const Icon(Icons.group_add_outlined),
+              onPressed: _openFriendRequests,
+            ),
+          ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: () async {
+            await prov.reload(q: _q.isEmpty ? null : _q);
+            await prov.loadStories();
+          },
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _openComposer,
+                      icon: const Icon(Icons.edit),
+                      label: const Text("ظ†ط´ط± ظ…ظ†ط´ظˆط±"),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: _addStory,
+                    icon: const Icon(Icons.history),
+                    label: const Text("ط¥ط¶ط§ظپط© ظ‚طµط©"),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              StoriesBar(stories: stories),
+              const SizedBox(height: 8),
+              if (prov.loadingPosts && posts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24.0),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (posts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24.0),
+                  child: Center(child: Text("ظ„ط§ طھظˆط¬ط¯ ظ…ظ†ط´ظˆط±ط§طھ ط¨ط¹ط¯.")),
+                )
+              else
+                ...posts.map((p) => PostCard(post: p)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PostSearchDelegate extends SearchDelegate<String?> {
+  _PostSearchDelegate({String? initial}) : super(searchFieldLabel: "ط§ط¨ط­ط« ظپظٹ ط§ظ„ظ…ظ†ط´ظˆط±ط§طھ") {
+    query = initial ?? "";
+  }
+
+  @override
+  List<Widget>? buildActions(BuildContext context) =>
+      [if (query.isNotEmpty) IconButton(onPressed: () => query = "", icon: const Icon(Icons.clear))];
+
+  @override
+  Widget? buildLeading(BuildContext context) =>
+      IconButton(onPressed: () => close(context, null), icon: const Icon(Icons.arrow_back));
+
+  @override
+  Widget buildResults(BuildContext context) => buildSuggestions(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: ListTile(
+        title: Text(query.isEmpty ? "ط£ط¯ط®ظ„ ظƒظ„ظ…ط§طھ ط§ظ„ط¨ط­ط«" : "ط¨ط­ط«: $query"),
+        trailing: FilledButton(onPressed: () => close(context, query), child: const Text("طھط·ط¨ظٹظ‚")),
+      ),
+    );
+  }
+}
+

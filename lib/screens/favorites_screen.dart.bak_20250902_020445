@@ -1,0 +1,62 @@
+﻿﻿import "package:flutter/material.dart";
+import "package:google_fonts/google_fonts.dart";
+import "../widgets/app_background.dart";
+import "../widgets/bottom_nav.dart";
+import "../widgets/product_card.dart";
+import "../services/db/hive_boxes.dart";
+import "../models/product.dart";
+import "../models/sample_data.dart";
+
+import 'package:flutter_app/widgets/admin_product_card.dart';
+
+class _FavsPage extends StatelessWidget {
+  const _FavsPage();
+
+  List<Product> _loadFavProducts() {
+    // اجمع (id, timestamp)
+    final entries = <MapEntry<String,int>>[];
+    for (final k in Boxes.favs.keys) {
+      final v = Boxes.favs.get(k);
+      final ts = (v is int) ? v : 0; // توافق قديم مع قيم boolean
+      entries.add(MapEntry(k.toString(), ts));
+    }
+    // الأحدث أولا
+    entries.sort((a,b) => b.value.compareTo(a.value));
+
+    final items = <Product>[];
+    for (final e in entries) {
+      final id = e.key;
+      final Product? p = SampleData.byId(id) ?? (Boxes.catalog.get(id) != null
+          ? Product.fromDynamic(Map<String, dynamic>.from(Boxes.catalog.get(id)))
+          : null);
+      if (p != null) items.add(p);
+    }
+    return items;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _loadFavProducts();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('المفضلة')),
+      body: items.isEmpty
+          ? const Center(child: Text('لا توجد عناصر مفضلة'))
+          : ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemBuilder: (_, i) => ProductCard(product: items[i]),
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemCount: items.length,
+            ),
+    );
+  }
+}
+
+class FavoritesScreen extends StatelessWidget {
+  const FavoritesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const _FavsPage();
+  }
+}

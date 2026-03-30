@@ -1,0 +1,144 @@
+import "dart:typed_data";
+import "dart:io" show File;
+import "package:flutter/foundation.dart" show kIsWeb;
+import "package:flutter/material.dart";
+import "package:image_picker/image_picker.dart";
+import "package:supabase_flutter/supabase_flutter.dart";
+import "../supa_client.dart";
+
+class ProfileSetupScreen extends StatefulWidget {
+  const ProfileSetupScreen({super.key});
+
+  @override
+  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+}
+
+class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  final _name = TextEditingController();
+  final _bio = TextEditingController();
+  String? _gender;
+
+  // للويب نحتفظ بالبايتات وللموبايل/السطح نستخدم File
+  Uint8List? _imageBytes;
+  File? _imageFile;
+
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _pick() async {
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (x == null) return;
+    if (kIsWeb) {
+      final bytes = await x.readAsBytes();
+      setState(() {
+        _imageBytes = bytes;
+        _imageFile = null;
+      });
+    } else {
+      setState(() {
+        _imageFile = File(x.path);
+        _imageBytes = null;
+      });
+    }
+  }
+
+  Future<String?> _uploadAvatar(String uid) async {
+    final path = 'avatars/$uid.jpg';
+    if (kIsWeb) {
+      if (_imageBytes == null) return null;
+      await Supa.client.storage.from('avatars').uploadBinary(
+        path,
+        _imageBytes!,
+        fileOptions: const FileOptions(upsert: true),
+      );
+    } else {
+      if (_imageFile == null) return null;
+      await Supa.client.storage.from('avatars').upload(
+        path,
+        _imageFile!,
+        fileOptions: const FileOptions(upsert: true),
+      );
+    }
+    return Supa.client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  Future<void> _save() async {
+    setState(() { _saving = true; _error = null; });
+    try {
+      final uid = Supa.client.auth.currentUser!.id;
+      final avatarUrl = await _uploadAvatar(uid);
+      await Supa.client.from('profiles').update({
+        'full_name': _name.text.trim(),
+        'gender': _gender,
+        'bio': _bio.text.trim().isEmpty ? null : _bio.text.trim(),
+        if (avatarUrl != null) 'avatar_url': avatarUrl,
+      }).eq('id', uid);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ImageProvider? preview =
+        kIsWeb
+            ? (_imageBytes != null ? MemoryImage(_imageBytes!) : null)
+            : (_imageFile != null ? FileImage(_imageFile!) : null);
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('إكمال الملف الشخصي')),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              GestureDetector(
+                onTap: _pick,
+                child: CircleAvatar(
+                  radius: 48,
+                  backgroundImage: preview,
+                  child: preview == null ? const Icon(Icons.camera_alt) : null,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'الاسم الكامل'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _gender,
+                decoration: const InputDecoration(labelText: 'الجنس'),
+                items: const [
+                  DropdownMenuItem(value: 'male', child: Text('ذكر')),
+                  DropdownMenuItem(value: 'female', child: Text('أنثى')),
+                  DropdownMenuItem(value: 'other', child: Text('أخرى')),
+                ],
+                onChanged: (v) => setState(() => _gender = v),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _bio,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'وصف (اختياري)'),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                ),
+              const SizedBox(height: 16),
+              _saving
+                  ? const CircularProgressIndicator()
+                  : ElevatedButton(onPressed: _save, child: const Text('حفظ')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

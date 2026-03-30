@@ -1,0 +1,198 @@
+﻿import "package:flutter/material.dart";
+import "../widgets/app_background.dart";
+import "../widgets/bottom_nav.dart";
+import "../services/db/hive_boxes.dart";
+import "../models/sample_data.dart";
+import "../models/product.dart";
+import "../services/utils/strings.dart";
+import "../services/utils/format.dart";
+import "../services/utils/image_source.dart";
+import "package:url_launcher/url_launcher.dart";
+
+class CartScreen extends StatefulWidget {
+  const CartScreen({super.key});
+  @override
+  State<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends State<CartScreen> {
+  // ضع رقم واتساب الخاص بك هنا بصيغة دولية بدون +
+  static const String _waNumber = "9647813824203";
+
+  Future<void> _clearCart() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text("تأكيد"),
+        content: const Text("هل تريد تصفير السلة"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("إلغاء")),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text("تأكيد")),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await Boxes.cart.clear();
+      setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم تصفير السلة")));
+      }
+    }
+  }
+
+  Future<void> _orderNow() async {
+    // اجمع عناصر السلة
+    final keys = Boxes.cart.keys.cast<String>().toList();
+    final items = <Map<String, dynamic>>[];
+    for (final id in keys) {
+      final qty = (Boxes.cart.get(id) ?? 0) as int;
+      final Product? p = SampleData.byId(id) ?? (Boxes.catalog.get(id) != null
+          ? Product.fromJson(Map<String, dynamic>.from(Boxes.catalog.get(id)))
+          : null);
+      if (p != null && qty > 0) {
+        items.add({"p": p, "qty": qty});
+      }
+    }
+    if (items.isEmpty) return;
+
+    final total = items.fold<double>(0, (sum, e) => sum + (e["p"] as Product).price * (e["qty"] as int));
+
+    final buffer = StringBuffer();
+    buffer.writeln("طلب جديد:");
+    for (final it in items) {
+      final p = it["p"] as Product;
+      final q = it["qty"] as int;
+      buffer.writeln("- ${p.title} x$q = ${formatCurrency(p.price * q, context)}");
+    }
+    buffer.writeln("الإجمالي: ${formatCurrency(total, context)}");
+    buffer.writeln("شكرا لكم");
+
+    final text = Uri.encodeComponent(buffer.toString());
+    final uri = Uri.parse("https://wa.me/$_waNumber?text=$text");
+
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("تعذر فتح واتساب")),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = Boxes.cart.keys.cast<String>().toList();
+    final items = <Map<String, dynamic>>[];
+
+    for (final id in keys) {
+      final qty = (Boxes.cart.get(id) ?? 0) as int;
+      final Product? p = SampleData.byId(id) ?? (Boxes.catalog.get(id) != null
+          ? Product.fromJson(Map<String, dynamic>.from(Boxes.catalog.get(id)))
+          : null);
+      if (p != null && qty > 0) {
+        items.add({"p": p, "qty": qty});
+      }
+    }
+
+    final total = items.fold<double>(0, (sum, e) => sum + (e["p"] as Product).price * (e["qty"] as int));
+
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(T.of(context, "cart")),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          actions: [
+            if (items.isNotEmpty)
+              IconButton(onPressed: _clearCart, icon: const Icon(Icons.delete_forever), tooltip: "تصفير السلة"),
+          ],
+        ),
+        bottomNavigationBar: const BottomNav(currentIndex: 3),
+        body: items.isEmpty
+            ? Center(child: Text(T.of(context, "empty_cart"), style: const TextStyle(color: Colors.white)))
+            : ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const Divider(),
+                itemBuilder: (context, i) {
+                  final p = items[i]["p"] as Product;
+                  final qty = items[i]["qty"] as int;
+                  return ListTile(
+                    leading: CircleAvatar(backgroundImage: anyImageProvider(p.cover)),
+                    title: Text(p.title, style: const TextStyle(color: Colors.white)),
+                    subtitle: Text("${T.of(context, 'total')}: ${formatCurrency(p.price * qty, context)}",
+                        style: const TextStyle(color: Colors.white70)),
+                    trailing: Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    // زر إنقاص
+    IconButton(
+      tooltip: 'نقصان',
+      icon: const Icon(Icons.remove, color: Colors.white),
+      onPressed: () {
+        setState(() {
+          final current = items[i]["qty"] as int;
+          final newQty = (current > 1) ? current - 1 : 1;
+          items[i]["qty"] = newQty;
+        });
+      },
+    ),
+
+    // عرض الكمية الحالية
+    Padding(
+      padding: EdgeInsets.symmetric(horizontal: 6),
+      child: Text('x$qty',
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+    ),
+
+    // زر زيادة
+    IconButton(
+      tooltip: 'زيادة',
+      icon: const Icon(Icons.add, color: Colors.white),
+      onPressed: () {
+        setState(() {
+          final current = items[i]["qty"] as int;
+          items[i]["qty"] = current + 1;
+        });
+      },
+    ),
+
+    // زر حذف نفس المنتج
+    IconButton(
+      tooltip: 'حذف',
+      icon: const Icon(Icons.delete_outline, color: Colors.red),
+      onPressed: () {
+        setState(() {
+          items.removeAt(i);
+        });
+      },
+    ),
+  ],
+),
+                    onTap: () {
+                      final current = (Boxes.cart.get(p.id) ?? 0) as int;
+                      Boxes.cart.put(p.id, current + 1);
+                      setState(() {});
+                    },
+                    onLongPress: () {
+                      Boxes.cart.delete(p.id);
+                      setState(() {});
+                    },
+                  );
+                },
+              ),
+        // زر "اطلب الآن"
+        floatingActionButton: items.isEmpty
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _orderNow,
+                icon: const Icon(Icons.chat),
+                label: const Text("طلب الآن"),
+              ),
+      ),
+    );
+  }
+}
+
+
+
+

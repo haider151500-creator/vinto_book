@@ -1,0 +1,99 @@
+﻿﻿// lib/screens/search_screen.dart
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/product_provider.dart' as supa;
+import '../widgets/product_card.dart';
+import '../models/product.dart' as legacy;
+
+import 'home_screen.dart'; // ⬅️ للرجوع المؤكد للرئيسية
+
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  final _controller = TextEditingController();
+  String _q = '';
+
+  // ⬅️ رجوع مضمون للرئيسية
+  void _goHome(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      (route) => false,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  legacy.Product _adapt(supa.Product p) {
+    final map = <String, dynamic>{
+      'id': p.id?.toString() ?? '',
+      'title': p.name ?? '',
+      'price': (p.price ?? 0),
+      'cover': (p.imageUrl ?? ''),
+      'images': (p.imageUrl?.isNotEmpty == true) ? [p.imageUrl] : const <String>[],
+      'rating': ((p.rating ?? 0).toDouble()),
+      'category': (p.category?.isNotEmpty == true) ? p.category : 'أخرى',
+      'description': p.description ?? '',
+    };
+    return legacy.Product.fromDynamic(map);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WillPopScope(
+      onWillPop: () async {
+        _goHome(context); // ⬅️ زر الرجوع في الهاتف
+        return false;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black87,
+          elevation: 0,
+          title: TextField(
+            controller: _controller,
+            decoration: const InputDecoration(
+              hintText: 'ابحث عن منتج...',
+              border: InputBorder.none,
+            ),
+            onChanged: (s) => setState(() => _q = s.trim()),
+          ),
+          leading: IconButton(
+            icon: const Icon(Icons.home_outlined),
+            onPressed: () => _goHome(context),
+          ),
+        ),
+        body: Consumer<supa.ProductProvider>(
+          builder: (_, provider, __) {
+            final list = provider.items.where((p) {
+              if (_q.isEmpty) return true;
+              return (p.name ?? '').toLowerCase().contains(_q.toLowerCase());
+            }).toList();
+
+            if (list.isEmpty) return const Center(child: Text('لا نتائج'));
+
+            final adapted = list.map(_adapt).toList();
+
+            return GridView.builder(
+              padding: const EdgeInsets.all(12),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.75),
+              itemCount: adapted.length,
+              itemBuilder: (_, i) => ProductCard(product: adapted[i]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

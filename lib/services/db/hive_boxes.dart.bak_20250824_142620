@@ -1,0 +1,14 @@
+﻿import 'package:hive_flutter/hive_flutter.dart';
+
+// نجعلها غير مجنرة لتجنب مشاكل الـ adapter أثناء الحذف/القراءة العامة
+late Box catalog;
+late Box favs;
+late Box cart;
+
+/// افتح الصناديق وأسند المتغيرات (يجب استدعاؤها قبل استخدام الصناديق)
+Future<void> openHiveBoxes() async {
+  await Hive.initFlutter();
+  catalog = Hive.isBoxOpen('catalog') ? Hive.box('catalog') : await Hive.openBox('catalog');
+  favs    = Hive.isBoxOpen('favs')    ? Hive.box('favs')    : await Hive.openBox('favs');
+  cart    = Hive.isBoxOpen('cart')    ? Hive.box('cart')    : await Hive.openBox('cart');
+}

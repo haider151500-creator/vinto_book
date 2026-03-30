@@ -1,0 +1,244 @@
+﻿import 'package:provider/provider.dart';
+import '../widgets/cart_item_tile.dart';
+import "package:flutter/material.dart";
+import "../widgets/app_background.dart";
+import "../widgets/bottom_nav.dart";
+import "../services/db/hive_boxes.dart";
+import "../models/sample_data.dart";
+import "../models/product.dart";
+import "../services/utils/strings.dart";
+import "../services/utils/format.dart";
+import "../services/utils/image_source.dart";
+import "package:url_launcher/url_launcher.dart";
+
+class CartScreen extends StatefulWidget {
+  
+  
+  // ==== injected by PS (safe) ====
+  Widget _buildCartItemForPowerShellPatch({required dynamic it, required void Function(String id) inc, required void Function(String id) dec, required void Function(String id) rem}) {
+    // TODO: عرف الحقول الصحيحة حسب موديلك (id/title/image/price/quantity)
+    final String _id = (it.id ?? it.productId ?? it['id'] ?? '').toString();
+    final String _title = (it.title ?? it.name ?? it['title'] ?? it['name'] ?? '---').toString();
+    final dynamic _image = (it.image ?? it.imageUrl ?? it['image'] ?? it['imageUrl']);
+    final num _price = (it.price ?? it.total ?? it['price'] ?? it['total'] ?? 0);
+    final int _qty = (it.quantity ?? it.qty ?? it['quantity'] ?? it['qty'] ?? 1) as int;
+    return CartItemTile(
+      id: _id, title: _title, imageUrl: (_image?.toString()), price: _price, quantity: _qty,
+      onIncrement: () => inc(_id),
+      onDecrement: () => dec(_id),
+      onRemove: () => rem(_id),
+    );
+  }
+  // ==== /injected ====
+
+  const CartScreen({super.key});
+  @override
+  State<CartScreen> createState() => _CartScreenState();
+}
+
+class _CartScreenState extends State<CartScreen> {
+  // == injected by PS ==
+  Widget _psBuildCartItem({
+    required dynamic it,
+    required dynamic cartRef,
+  }) {
+    // يتعامل مع عنصر مباشرة أو خريطة {p: المنتج, qty: الكمية}
+    final dynamic core = (it is Map && (it['p'] != null || it['product'] != null))
+        ? (it['p'] ?? it['product'])
+        : it;
+
+    final String id =
+        (core?.id ?? core?['id'] ?? '').toString();
+    final String title =
+        (core?.title ?? core?['title'] ?? '---').toString();
+    final dynamic img =
+        (core?.image ?? core?['image'] ?? core?.imageUrl ?? core?['imageUrl']);
+    final num price =
+        (core?.price ?? core?['price'] ?? it?.price ?? it?['price'] ?? 0);
+    final int qty =
+        ((it is Map ? (it['qty'] ?? it['quantity'])
+                    : (it?.qty ?? it?.quantity)) ?? 1) as int;
+
+    void inc() {
+      if (cartRef == null) return;
+      (cartRef.increment ?? cartRef.increaseQty ?? cartRef.addOne)?.call(id);
+    }
+    void dec() {
+      if (cartRef == null) return;
+      (cartRef.decrement ?? cartRef.decreaseQty ?? cartRef.removeOne)?.call(id);
+    }
+    void rem() {
+      if (cartRef == null) return;
+      (cartRef.remove ?? cartRef.removeItem)?.call(id);
+    }
+
+    return CartItemTile(
+      id: id,
+      title: title,
+      imageUrl: img?.toString(),
+      price: price,
+      quantity: qty,
+      onIncrement: inc,
+      onDecrement: dec,
+      onRemove: rem,
+    );
+  }
+  // == /injected ==
+  
+  
+  // ==== injected by PS (safe) ====
+  Widget _buildCartItemForPowerShellPatch({required dynamic it, required void Function(String id) inc, required void Function(String id) dec, required void Function(String id) rem}) {
+    // TODO: عرف الحقول الصحيحة حسب موديلك (id/title/image/price/quantity)
+    final String _id = (it.id ?? it.productId ?? it['id'] ?? '').toString();
+    final String _title = (it.title ?? it.name ?? it['title'] ?? it['name'] ?? '---').toString();
+    final dynamic _image = (it.image ?? it.imageUrl ?? it['image'] ?? it['imageUrl']);
+    final num _price = (it.price ?? it.total ?? it['price'] ?? it['total'] ?? 0);
+    final int _qty = (it.quantity ?? it.qty ?? it['quantity'] ?? it['qty'] ?? 1) as int;
+    return CartItemTile(
+      id: _id, title: _title, imageUrl: (_image?.toString()), price: _price, quantity: _qty,
+      onIncrement: () => inc(_id),
+      onDecrement: () => dec(_id),
+      onRemove: () => rem(_id),
+    );
+  }
+  // ==== /injected ====
+
+  // ضع رقم واتساب الخاص بك هنا بصيغة دولية بدون +
+  static const String _waNumber = "9647813824203";
+
+  Future<void> _clearCart() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text("تأكيد", style: const TextStyle(color: Colors.blue)),
+        content: const Text("هل تريد تصفير السلة"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("إلغاء")),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text("تأكيد")),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await Boxes.cart.clear();
+      setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("تم تصفير السلة")));
+      }
+    }
+  }
+
+  Future<void> _orderNow() async {
+    // اجمع عناصر السلة
+    final keys = Boxes.cart.keys.cast<String>().toList();
+    final items = <Map<String, dynamic>>[];
+    for (final id in keys) {
+      final qty = (Boxes.cart.get(id) ?? 0) as int;
+      final Product? p = SampleData.byId(id) ?? (Boxes.catalog.get(id) != null
+          ? Product.fromJson(Map<String, dynamic>.from(Boxes.catalog.get(id)))
+          : null);
+      if (p != null && qty > 0) {
+        items.add({"p": p, "qty": qty});
+      }
+    }
+    if (items.isEmpty) return;
+
+    final total = items.fold<double>(0, (sum, e) => sum + (e["p"] as Product).price * (e["qty"] as int));
+
+    final buffer = StringBuffer();
+    buffer.writeln("طلب جديد:");
+    for (final it in items) {
+      final p = it["p"] as Product;
+      final q = it["qty"] as int;
+      buffer.writeln("- ${p.title} x$q = ${formatCurrency(p.price * q, context)}");
+    }
+    buffer.writeln("الإجمالي: ${formatCurrency(total, context)}");
+    buffer.writeln("شكرا لكم");
+
+    final text = Uri.encodeComponent(buffer.toString());
+    final uri = Uri.parse("https://wa.me/$_waNumber?text=$text");
+
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("تعذر فتح واتساب")),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+// TODO: داخل itemBuilder استبدل return بـ:
+// return _psBuildCartItem(it: items[index], cartRef: cart);
+
+
+    
+    
+final keys = Boxes.cart.keys.cast<String>().toList();
+    final items = <Map<String, dynamic>>[];
+
+    for (final id in keys) {
+      final qty = (Boxes.cart.get(id) ?? 0) as int;
+      final Product? p = SampleData.byId(id) ?? (Boxes.catalog.get(id) != null
+          ? Product.fromJson(Map<String, dynamic>.from(Boxes.catalog.get(id)))
+          : null);
+      if (p != null && qty > 0) {
+        items.add({"p": p, "qty": qty});
+      }
+    }
+
+    final total = items.fold<double>(0, (sum, e) => sum + (e["p"] as Product).price * (e["qty"] as int));
+
+    return AppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(T.of(context, "cart")),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          actions: [
+            if (items.isNotEmpty)
+              IconButton(onPressed: _clearCart, icon: const Icon(Icons.delete_forever), tooltip: "تصفير السلة"),
+          ],
+        ),
+        bottomNavigationBar: const BottomNav(currentIndex: 3),
+        body: items.isEmpty
+            ? Center(child: Text(T.of(context, "empty_cart"), style: const TextStyle(color: Colors.white)))
+            : ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const Divider(),
+                itemBuilder: (context, i) { final it = items[i]; return _psBuildCartItem(it: it, cartRef: null); }: ${formatCurrency(p.price * qty, context)}",
+                        style: const TextStyle(color: Colors.white70)),
+                    trailing: Text("x$qty", style: const TextStyle(color: Colors.white)),
+                    onTap: () {
+                      final current = (Boxes.cart.get(p.id) ?? 0) as int;
+                      Boxes.cart.put(p.id, current + 1);
+                      setState(() {});
+                    },
+                    onLongPress: () {
+                      Boxes.cart.delete(p.id);
+                      setState(() {});
+                    },
+                  );
+                },
+              ),
+        // زر "اطلب الآن"
+        floatingActionButton: items.isEmpty
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: _orderNow,
+                icon: const Icon(Icons.chat),
+                label: const Text("طلب الآن"),
+              ),
+      ),
+    );
+  }
+}
+
+
+
+
+
+
+
+
+

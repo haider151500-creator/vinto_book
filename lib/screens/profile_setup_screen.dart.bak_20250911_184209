@@ -1,0 +1,105 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../supa_client.dart';
+
+class ProfileSetupScreen extends StatefulWidget {
+  const ProfileSetupScreen({super.key});
+
+  @override
+  State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
+}
+
+class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  final _name = TextEditingController();
+  final _bio = TextEditingController();
+  String? _gender;
+  File? _image;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _pick() async {
+    final p = await ImagePicker().pickImage(
+        source: ImageSource.gallery, imageQuality: 85);
+    if (p != null) setState(() => _image = File(p.path));
+  }
+
+  Future<String?> _uploadAvatar(String uid) async {
+    if (_image == null) return null;
+    final path = 'avatars/$uid.jpg';
+    await Supa.client.storage.from('avatars').upload(path, _image!,
+        fileOptions: FileOptions(upsert: true));
+    return Supa.client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    _error = null;
+    try {
+      final uid = Supa.client.auth.currentUser!.id;
+      final avatarUrl = await _uploadAvatar(uid);
+      await Supa.client.from('profiles').update({
+        'full_name': _name.text.trim(),
+        'gender': _gender,
+        'bio': _bio.text.trim().isEmpty ? null : _bio.text.trim(),
+        if (avatarUrl != null) 'avatar_url': avatarUrl,
+      }).eq('id', uid);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('ط¥ظƒظ…ط§ظ„ ط§ظ„ظ…ظ„ظپ ط§ظ„ط´ط®طµظٹ')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            GestureDetector(
+              onTap: _pick,
+              child: CircleAvatar(
+                radius: 48,
+                backgroundImage: _image != null ? FileImage(_image!) : null,
+                child: _image == null ? const Icon(Icons.camera_alt) : null,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'ط§ظ„ط§ط³ظ… ط§ظ„ظƒط§ظ…ظ„')),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _gender,
+              decoration: const InputDecoration(labelText: 'ط§ظ„ط¬ظ†ط³'),
+              items: const [
+                DropdownMenuItem(value: 'male', child: Text('ط°ظƒط±')),
+                DropdownMenuItem(value: 'female', child: Text('ط£ظ†ط«ظ‰')),
+                DropdownMenuItem(value: 'other', child: Text('ط£ط®ط±ظ‰')),
+              ],
+              onChanged: (v) => setState(() => _gender = v),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+                controller: _bio,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'ظˆطµظپ (ط§ط®طھظٹط§ط±ظٹ)')),
+            if (_error != null)
+              Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!,
+                      style: const TextStyle(color: Colors.red))),
+            const SizedBox(height: 16),
+            _saving
+                ? const CircularProgressIndicator()
+                : ElevatedButton(onPressed: _save, child: const Text('ط­ظپط¸')),
+          ],
+        ),
+      ),
+    );
+  }
+}
